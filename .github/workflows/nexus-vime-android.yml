@@ -1,0 +1,107 @@
+name: NEXUS Vime Android
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'projects/NEXUS-Vime-Launcher/**'
+      - '.github/workflows/nexus-vime-android.yml'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 'latest'
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;23.2.8568313'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # The previous prebuilt was compiled for API 21 and reported
+      # process_vm=no. API 23 is required for process_vm_readv on Android.
+      - name: Build patched Android PRoot with API 23
+        run: |
+          set -euo pipefail
+          BUILDER_COMMIT='f5b11b51b87b2fed1904f049212a71bbf4afa4ac'
+          git clone --filter=blob:none --no-checkout https://github.com/localdesktop/localdesktop.github.io.git /tmp/nexus-proot-builder
+          git -C /tmp/nexus-proot-builder checkout --detach "$BUILDER_COMMIT"
+          cd /tmp/nexus-proot-builder/patches/build-proot-android
+          PROOT_SOURCE="$PWD/build/proot"
+          patch --batch --forward -d "$PROOT_SOURCE" -p1 < "$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/patches/proot-linkat-parent-translation.patch"
+          grep -q "translate_path2_parent" "$PROOT_SOURCE/src/syscall/enter.c"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/23.2.8568313"
+          export STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          ./build.sh
+          ROOT="$PWD/build/root-aarch64/root"
+          test -x "$ROOT/bin/proot"
+          test -x "$ROOT/libexec/proot/loader"
+          test -x "$ROOT/libexec/proot/loader32"
+          mkdir -p "$GITHUB_WORKSPACE/dist/nexus-proot-arm64"
+          mkdir -p "$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a"
+          install -m 0755 "$ROOT/bin/proot" "$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a/libproot.so"
+          install -m 0755 "$ROOT/libexec/proot/loader" "$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a/libproot_loader.so"
+          install -m 0755 "$ROOT/libexec/proot/loader32" "$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a/libproot_loader32.so"
+          cp LICENSE "$GITHUB_WORKSPACE/dist/nexus-proot-arm64/BUILD-PROJECT-LICENSE.txt"
+          printf '%s\\n' \
+            'Builder: localdesktop/localdesktop.github.io' \
+            "Pinned builder commit: $BUILDER_COMMIT" \
+            'PRoot source: vendored termux/proot commit ab2e3464d04483b98a0614b470f3f8950d5a6468 + NEXUS linkat parent-translation patch' \
+            'Android NDK: 23.2.8568313' \
+            'Android API target: 23 (process_vm_readv enabled at build time)' \
+            'Target: Android ARM64 / aarch64' \
+            'Status: cross-compiled in CI; device execution still requires on-device validation.' \
+            > "$GITHUB_WORKSPACE/dist/nexus-proot-arm64/PROVENANCE.txt"
+          cp build/proot/COPYING "$GITHUB_WORKSPACE/dist/nexus-proot-arm64/PRoot-COPYING.txt"
+          cp build/talloc-2.4.3/LICENSE "$GITHUB_WORKSPACE/dist/nexus-proot-arm64/TALLOC-COPYING.txt"
+          cd "$GITHUB_WORKSPACE"
+          for binary in projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a/*.so; do
+            file "$binary"
+            readelf -h "$binary" | grep -E 'Class:|Machine:'
+            case "$(basename "$binary")" in
+              libproot_loader32.so)
+                readelf -h "$binary" | grep -q 'Class:.*ELF32'
+                readelf -h "$binary" | grep -q 'Machine:.*ARM'
+                ;;
+              *)
+                readelf -h "$binary" | grep -q 'Class:.*ELF64'
+                readelf -h "$binary" | grep -q 'Machine:.*AArch64'
+                ;;
+            esac
+          done
+          sha256sum projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a/*.so > dist/nexus-proot-arm64/SHA256SUMS.txt
+
+      - name: Run Debian package inspector unit tests
+        working-directory: projects/NEXUS-Vime-Launcher
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Build debug APK
+        working-directory: projects/NEXUS-Vime-Launcher
+        run: gradle --no-daemon assembleDebug
+      - name: Verify APK contains executable ARM64 PRoot payload
+        run: |
+          set -euo pipefail
+          APK='projects/NEXUS-Vime-Launcher/app/build/outputs/apk/debug/app-debug.apk'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libproot.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libproot_loader.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libproot_loader32.so'
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-vime-debug-apk
+          path: projects/NEXUS-Vime-Launcher/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload ARM64 PRoot build and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-proot-arm64-test
+          path: dist/nexus-proot-arm64/
+          if-no-files-found: error
+

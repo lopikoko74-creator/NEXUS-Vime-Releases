@@ -1,0 +1,71 @@
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -72,0 +73,54 @@
++/*
++ * Translate a path created by the kernel without probing its final
++ * component first. On older Android kernels, looking up a missing leaf
++ * through PRoot can poison the dentry state used by link/linkat. dpkg
++ * creates status-old this way before its package database checkpoint.
++ */
++static int translate_path2_parent(Tracee *tracee, int dir_fd, char path[PATH_MAX], Reg reg)
++{
++	char parent[PATH_MAX];
++	char translated_parent[PATH_MAX];
++	char translated_path[PATH_MAX];
++	char *last_slash;
++	char *leaf;
++	size_t length;
++	int status;
++
++	if (path[0] == '\0')
++		return 0;
++
++	length = strlen(path);
++	if (path[length - 1] == '/')
++		return translate_path2(tracee, dir_fd, path, reg, SYMLINK);
++
++	last_slash = strrchr(path, '/');
++	if (last_slash == NULL) {
++		strcpy(parent, ".");
++		leaf = path;
++	}
++	else if (last_slash == path) {
++		strcpy(parent, "/");
++		leaf = last_slash + 1;
++	}
++	else {
++		size_t parent_length = (size_t) (last_slash - path);
++		if (parent_length >= sizeof(parent))
++			return -ENAMETOOLONG;
++		memcpy(parent, path, parent_length);
++		parent[parent_length] = '\0';
++		leaf = last_slash + 1;
++	}
++
++	if (leaf[0] == '\0' || strcmp(leaf, ".") == 0 || strcmp(leaf, "..") == 0)
++		return translate_path2(tracee, dir_fd, path, reg, SYMLINK);
++
++	status = translate_path(tracee, translated_parent, dir_fd, parent, true);
++	if (status < 0)
++		return status;
++
++	status = join_paths(2, translated_path, translated_parent, leaf);
++	if (status < 0)
++		return status;
++
++	return set_sysarg_path(tracee, translated_path, reg);
++}
+@@ -501 +555 @@
+-		status = translate_path2(tracee, newdirfd, newpath, SYSARG_4, SYMLINK);
++		status = translate_path2_parent(tracee, newdirfd, newpath, SYSARG_4);
+@@ -552,1 +606,8 @@
+-		status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
++		if (syscall_number == PR_link) {
++			status = get_sysarg_path(tracee, path, SYSARG_2);
++			if (status < 0)
++				break;
++			status = translate_path2_parent(tracee, AT_FDCWD, path, SYSARG_2);
++		}
++		else
++			status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
+

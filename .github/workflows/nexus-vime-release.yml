@@ -1,0 +1,156 @@
+name: NEXUS Vime Release
+
+on:
+  workflow_run:
+    workflows: ["NEXUS Vime Android"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nexus-vime-auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Publish exactly the source revision whose Android workflow succeeded.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Check whether this successful build is still current main
+        id: freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_EVENT: ${{ github.event_name }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$RUN_EVENT" = "workflow_dispatch" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CURRENT_MAIN="$(gh api repos/lopikoko74-creator/NEXUS-Vime-Releases/commits/main --jq .sha)"
+          if [ "$CURRENT_MAIN" = "$RUN_HEAD_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "Publishing current main revision $CURRENT_MAIN"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping stale Android build $RUN_HEAD_SHA; main is now $CURRENT_MAIN"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.freshness.outputs.current == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        if: steps.freshness.outputs.current == 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "latest"
+          accept-android-sdk-licenses: true
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;23.2.8568313"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.freshness.outputs.current == 'true'
+        with:
+          gradle-version: "8.9"
+      - name: Require persistent release signing key
+        if: steps.freshness.outputs.current == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.NEXUS_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.NEXUS_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NEXUS_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.NEXUS_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for value in "$KEYSTORE_B64" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
+            test -n "$value" || { echo "::error::Configure the four NEXUS_RELEASE_* signing secrets in this public repository before publishing updates."; exit 1; }
+          done
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/nexus-release.jks"
+          echo "NEXUS_RELEASE_KEYSTORE=$RUNNER_TEMP/nexus-release.jks" >> "$GITHUB_ENV"
+          echo "NEXUS_RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "NEXUS_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "NEXUS_RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Build patched Android PRoot with API 23
+        if: steps.freshness.outputs.current == 'true'
+        run: |
+          set -euo pipefail
+          BUILDER_COMMIT='f5b11b51b87b2fed1904f049212a71bbf4afa4ac'
+          git clone --filter=blob:none --no-checkout https://github.com/localdesktop/localdesktop.github.io.git /tmp/nexus-proot-builder
+          git -C /tmp/nexus-proot-builder checkout --detach "$BUILDER_COMMIT"
+          cd /tmp/nexus-proot-builder/patches/build-proot-android
+          PROOT_SOURCE="$PWD/build/proot"
+          patch --batch --forward -d "$PROOT_SOURCE" -p1 < "$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/patches/proot-linkat-parent-translation.patch"
+          grep -q "translate_path2_parent" "$PROOT_SOURCE/src/syscall/enter.c"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/23.2.8568313"
+          export STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          ./build.sh
+          ROOT="$PWD/build/root-aarch64/root"
+          test -x "$ROOT/bin/proot"
+          test -x "$ROOT/libexec/proot/loader"
+          test -x "$ROOT/libexec/proot/loader32"
+          DEST="$GITHUB_WORKSPACE/projects/NEXUS-Vime-Launcher/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$DEST"
+          install -m 0755 "$ROOT/bin/proot" "$DEST/libproot.so"
+          install -m 0755 "$ROOT/libexec/proot/loader" "$DEST/libproot_loader.so"
+          install -m 0755 "$ROOT/libexec/proot/loader32" "$DEST/libproot_loader32.so"
+      - name: Calculate next public release version
+        if: steps.freshness.outputs.current == 'true'
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          LATEST_TAG="$(gh api repos/lopikoko74-creator/NEXUS-Vime-Releases/releases/latest --jq .tag_name)"
+          LATEST_VERSION="${LATEST_TAG#v}"
+          VERSION="$(python3 - "$LATEST_VERSION" <<'PY'
+          import sys
+          parts = sys.argv[1].split(".")
+          if len(parts) != 3 or not all(p.isdigit() for p in parts):
+              raise SystemExit(f"Unsupported release tag: {sys.argv[1]}")
+          major, minor, patch = map(int, parts)
+          print(f"{major}.{minor}.{patch + 1}")
+          PY
+          )"
+          VERSION_CODE="$(date +%s)"
+          test "$VERSION_CODE" -le 2100000000
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Next public version: $VERSION (versionCode $VERSION_CODE)"
+      - name: Run unit tests
+        if: steps.freshness.outputs.current == 'true'
+        working-directory: projects/NEXUS-Vime-Launcher
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Build signed release APK
+        if: steps.freshness.outputs.current == 'true'
+        working-directory: projects/NEXUS-Vime-Launcher
+        run: gradle --no-daemon -PreleaseVersionName="${{ steps.version.outputs.name }}" -PreleaseVersionCode="${{ steps.version.outputs.code }}" assembleRelease
+      - name: Verify APK signature and package
+        if: steps.freshness.outputs.current == 'true'
+        run: |
+          set -euo pipefail
+          APK='projects/NEXUS-Vime-Launcher/app/build/outputs/apk/release/app-release.apk'
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='com.nexus.vime'"
+          sha256sum "$APK" > "$APK.sha256"
+          cp "$APK" nexus-vime-launcher.apk
+          cp "$APK.sha256" nexus-vime-launcher.apk.sha256
+      - name: Publish GitHub Release with APK
+        if: steps.freshness.outputs.current == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: NEXUS Vime Launcher v${{ steps.version.outputs.name }}
+          tag_name: v${{ steps.version.outputs.name }}
+          target_commitish: main
+          repository: lopikoko74-creator/NEXUS-Vime-Releases
+          token: ${{ github.token }}
+          overwrite_files: true
+          generate_release_notes: true
+          files: |
+            nexus-vime-launcher.apk
+            nexus-vime-launcher.apk.sha256
