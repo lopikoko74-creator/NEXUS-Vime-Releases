@@ -202,11 +202,29 @@ object VimeWorldLauncher {
                 sleep 1
             done
             echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
-            printf '%s\n' "${'$'}WINDOW_TREE" | tail -n 14
+            printf '%s\\n' "${'$'}WINDOW_TREE"
             echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
             echo NEXUS_VIME_PROCESS_TREE_BEGIN
-            ps -eo pid,ppid,stat,comm,args 2>&1 | grep -E 'vimeworld|WebKit|box64' | grep -v grep | tail -n 24 || true
+            ps -eo pid,ppid,stat,wchan:28,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
             echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
             echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
             if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
                 echo NEXUS_VIME_WINDOW_READY
