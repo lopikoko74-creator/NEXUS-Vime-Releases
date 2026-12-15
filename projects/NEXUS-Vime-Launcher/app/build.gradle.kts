@@ -13,8 +13,8 @@ android {
         targetSdk = 35
         // Release workflows override these with a monotonically increasing build code
         // and the next public semantic version. Debug builds retain the source defaults.
-        versionCode = providers.gradleProperty("releaseVersionCode").orNull?.toIntOrNull() ?: 19
-        versionName = providers.gradleProperty("releaseVersionName").orNull ?: "0.6.4"
+        versionCode = providers.gradleProperty("releaseVersionCode").orNull?.toIntOrNull() ?: 20
+        versionName = providers.gradleProperty("releaseVersionName").orNull ?: "0.6.58-dev"
     }
 
     buildFeatures {
