@@ -101,6 +101,20 @@ class LauncherUi(
         header.addView(logs, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
             marginEnd = dp(8)
         })
+        val update = TextView(activity).apply {
+            text = "↻"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            background = rounded(panel2, 16)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Проверить обновления лаунчера"
+            setOnClickListener { onUpdate() }
+        }
+        header.addView(update, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            marginEnd = dp(8)
+        })
         val profile = TextView(activity).apply {
             text = "♙"
             textSize = 25f
