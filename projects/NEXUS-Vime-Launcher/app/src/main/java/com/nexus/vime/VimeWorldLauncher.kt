@@ -107,7 +107,9 @@ object VimeWorldLauncher {
             PACKAGE_READY=1
             if ! dpkg -s vimeworld-launcher 2>/dev/null | grep -q '^Status: install ok installed'; then PACKAGE_READY=0; fi
             if [ "${'$'}INSTALLED_PACKAGE_VERSION" != "${'$'}EXPECTED_PACKAGE_VERSION" ] || [ "${'$'}INSTALLED_DEB_SHA256" != "${'$'}DEB_SHA256" ]; then PACKAGE_READY=0; fi
-            if ! dpkg-query -W -f='${'            if ! dpkg-query -W -f='${'$'}{Status}' libasound2:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
+            if ! dpkg-query -W -f='${'$'}{Status}' libgtk-3-0:amd64 2>/dev/null | grep -q 'install ok installed' ||
+               ! dpkg-query -W -f='${'$'}{Status}' libwebkit2gtk-4.1-0:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
+            if ! dpkg-query -W -f='${'$'}{Status}' libasound2:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
             if ! test -e /usr/lib/x86_64-linux-gnu/libasound.so.2 && ! test -e /lib/x86_64-linux-gnu/libasound.so.2; then PACKAGE_READY=0; fi
             if ! dpkg-query -W -f='${'$'}{Status}' libgl1-mesa-dri:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
             if ! test -s /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so; then PACKAGE_READY=0; fi
@@ -148,7 +150,13 @@ object VimeWorldLauncher {
             echo NEXUS_VIME_ABI_PROFILE=BOX64_EMULATED_X86_64_COHERENT_STACK
             echo NEXUS_VIME_LIBRARY_PREFLIGHT_BEGIN
             REQUIRED_X86_LIBS="libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0 libgtk-3.so.0 libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0 libsoup-3.0.so.0"
-            for library in ${'            dpkg -s vimeworld-launcher | grep '^Status:'
+            for library in ${'$'}REQUIRED_X86_LIBS; do
+                if ! ldconfig -p 2>/dev/null | grep -Fq "${'$'}library"; then
+                    echo "NEXUS_VIME_MISSING_X86_LIBRARY=${'$'}library"
+                    exit 43
+                fi
+            done
+            dpkg -s vimeworld-launcher | grep '^Status:'
             dpkg -s vimeworld-launcher | grep '^Status:'
             test -x /usr/lib/vimeworld/vimeworld-launcher
             # Follow the official Debian launcher wrapper's self-update layout:
