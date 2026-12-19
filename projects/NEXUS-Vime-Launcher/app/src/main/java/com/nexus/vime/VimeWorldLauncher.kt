@@ -74,6 +74,7 @@ object VimeWorldLauncher {
             export GDK_GL=disable
             export WEBKIT_DISABLE_COMPOSITING_MODE=1
             export WEBKIT_DISABLE_DMABUF_RENDERER=1
+            export G_MESSAGES_DEBUG=all
             mkdir -p /tmp/runtime-root /tmp /var/tmp
             chmod 700 /tmp/runtime-root
             cleanup_vimeworld() {
@@ -181,7 +182,7 @@ object VimeWorldLauncher {
                 if ! kill -0 "${'$'}VIME_PID" 2>/dev/null; then
                     break
                 fi
-                WINDOW_TREE="$(DISPLAY=:0 xwininfo -root -tree 2>&1 || true)"
+                WINDOW_TREE="$(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
                 # Inspect child-window records only. The X11 root/display itself
                 # must never satisfy the application-window readiness check.
                 if printf '%s\n' "${'$'}WINDOW_TREE" | awk '
@@ -212,8 +213,16 @@ object VimeWorldLauncher {
             DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
             echo NEXUS_VIME_X11_SOCKET_CHECK_END
             echo NEXUS_VIME_PROCESS_TREE_BEGIN
-            ps -eo pid,ppid,stat,wchan:28,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
             echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W -f='${'
             echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
             if [ -r "/proc/${'$'}VIME_PID/status" ]; then
                 grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
@@ -260,7 +269,7 @@ object VimeWorldLauncher {
                         synchronized(output) {
                             output.appendLine(line)
                             if (output.length > 48_000) output.delete(0, output.length - 36_000)
-                            lastOutput = ShortLog.compact(output.toString(), 48, 7000)
+                            lastOutput = output.toString()
                         }
                         if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
                         if (line.contains("NEXUS_VIME_WINDOW_READY") ||
@@ -277,13 +286,411 @@ object VimeWorldLauncher {
                 // daemon reader is blocked. This is shutdown, not a fatal crash.
                 synchronized(output) {
                     output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
-                    lastOutput = ShortLog.compact(output.toString(), 48, 7000)
+                    lastOutput = output.toString()
                 }
                 Thread.currentThread().interrupt()
             } catch (e: IOException) {
                 synchronized(output) {
                     output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
-                    lastOutput = ShortLog.compact(output.toString(), 48, 7000)
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                synchronized(output) { output.toString() })
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + prelaunchLog)
+        }
+        if (!windowReady.await(100, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 100 секунд.\\n" +
+                synchronized(output) { output.toString() })
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + windowLog)
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + earlyLog)
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + lastOutput.takeLast(14_000))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}{Package} ${'
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 48_000) output.delete(0, output.length - 36_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                synchronized(output) { output.toString() })
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + prelaunchLog)
+        }
+        if (!windowReady.await(100, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 100 секунд.\\n" +
+                synchronized(output) { output.toString() })
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + windowLog)
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + earlyLog)
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + ShortLog.compact(lastOutput, 36, 4500))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}{Status} ${'
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 48_000) output.delete(0, output.length - 36_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                synchronized(output) { output.toString() })
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + prelaunchLog)
+        }
+        if (!windowReady.await(100, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 100 секунд.\\n" +
+                synchronized(output) { output.toString() })
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + windowLog)
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + earlyLog)
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + ShortLog.compact(lastOutput, 36, 4500))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}{Version}\\n' bubblewrap 2>&1 || true
+            ls -l /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 48_000) output.delete(0, output.length - 36_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
                 }
             } finally {
                 launchReady.countDown()
