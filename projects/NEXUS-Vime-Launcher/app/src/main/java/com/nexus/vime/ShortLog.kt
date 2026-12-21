@@ -16,7 +16,18 @@ object ShortLog {
             .toList()
         if (lines.isEmpty()) return "Журнал пуст."
 
-        val selected = lines.filter(::isImportant).ifEmpty { lines.takeLast(10) }
+        val selected = mutableListOf<String>()
+        var insideDeepProbe = false
+        for (line in lines) {
+            val probeStart = line.contains("NEXUS_VIME_OFFICIAL_ENTRYPOINT_BEGIN") ||
+                line.contains("NEXUS_VIME_GUI_PROBE_BEGIN")
+            val probeEnd = line.contains("NEXUS_VIME_OFFICIAL_ENTRYPOINT_END") ||
+                line.contains("NEXUS_VIME_GUI_PROBE_END")
+            if (probeStart) insideDeepProbe = true
+            if (insideDeepProbe || isImportant(line)) selected += line
+            if (probeEnd) insideDeepProbe = false
+        }
+        if (selected.isEmpty()) selected += lines.takeLast(10)
         val unique = selected.distinct()
         val clipped = unique.takeLast(maxLines).map { line ->
             if (line.length > 240) line.take(237) + "..." else line
