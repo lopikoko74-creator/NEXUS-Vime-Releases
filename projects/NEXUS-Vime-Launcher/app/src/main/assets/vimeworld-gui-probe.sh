@@ -46,7 +46,7 @@ if ! test -x /usr/bin/WebKitWebDriver; then
     tail -n 20 /tmp/nexus-webkit-apt.log 2>/dev/null
 else
     : > /tmp/nexus-webkit-driver.log
-    /usr/local/bin/box64 /usr/bin/WebKitWebDriver --port=9515 >/tmp/nexus-webkit-driver.log 2>&1 &
+    BOX64_DYNAREC=1 /usr/local/bin/box64 /usr/bin/WebKitWebDriver --port=9515 >/tmp/nexus-webkit-driver.log 2>&1 &
     DRIVER_PID=$!
     READY=0
     for attempt in $(seq 1 20); do
