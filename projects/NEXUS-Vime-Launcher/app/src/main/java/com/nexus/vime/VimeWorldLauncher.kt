@@ -29,6 +29,8 @@ object VimeWorldLauncher {
             Triple("NEXUS_VIME_X11_WINDOW_TREE_BEGIN", "NEXUS_VIME_X11_WINDOW_TREE_END", 10),
             Triple("NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN", "NEXUS_VIME_X11_ROOT_PROPERTIES_END", 6),
             Triple("NEXUS_VIME_X11_SOCKET_CHECK_BEGIN", "NEXUS_VIME_X11_SOCKET_CHECK_END", 6),
+            Triple("NEXUS_VIME_OFFICIAL_ENTRYPOINT_BEGIN", "NEXUS_VIME_OFFICIAL_ENTRYPOINT_END", 28),
+            Triple("NEXUS_VIME_GUI_PROBE_BEGIN", "NEXUS_VIME_GUI_PROBE_END", 36),
             Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 60),
             Triple("NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN", "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END", 8),
             Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 8),
@@ -152,6 +154,7 @@ object VimeWorldLauncher {
             if [ "${'$'}INSTALLED_PACKAGE_VERSION" != "${'$'}EXPECTED_PACKAGE_VERSION" ] || [ "${'$'}INSTALLED_DEB_SHA256" != "${'$'}DEB_SHA256" ]; then PACKAGE_READY=0; fi
             if ! dpkg-query -W -f='${'$'}{Status}' libgtk-3-0:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
             if ! dpkg-query -W -f='${'$'}{Status}' libwebkit2gtk-4.1-0:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
+            if ! dpkg-query -W -f='${'$'}{Status}' webkit2gtk-driver:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
             if ! test -e /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 && ! test -e /lib/x86_64-linux-gnu/libgtk-3.so.0; then PACKAGE_READY=0; fi
             if ! test -e /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0 && ! test -e /lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0; then PACKAGE_READY=0; fi
             if ! dpkg-query -W -f='${'$'}{Status}' libasound2:amd64 2>/dev/null | grep -q 'install ok installed'; then PACKAGE_READY=0; fi
@@ -173,7 +176,7 @@ object VimeWorldLauncher {
                 echo NEXUS_VIME_AMD64_GUI_DEPENDENCY_CHECK
                 if ! dpkg-query -W -f='${'$'}{Status}' libgtk-3-0:amd64 2>/dev/null | grep -q 'install ok installed' ||
                    ! dpkg-query -W -f='${'$'}{Status}' libwebkit2gtk-4.1-0:amd64 2>/dev/null | grep -q 'install ok installed'; then
-                    apt-get -o Dpkg::Options::=--force-unsafe-io -y --no-install-recommends install libgtk-3-0:amd64 libwebkit2gtk-4.1-0:amd64
+                    apt-get -o Dpkg::Options::=--force-unsafe-io -y --no-install-recommends install libgtk-3-0:amd64 libwebkit2gtk-4.1-0:amd64 webkit2gtk-driver:amd64
                 fi
                 echo NEXUS_VIME_AUDIO_DEPENDENCY_INSTALL
                 if ! dpkg-query -W -f='${'$'}{Status}' libasound2:amd64 2>/dev/null | grep -q 'install ok installed'; then
