@@ -1,4 +1,8 @@
 name: NEXUS Vime Android
+
+concurrency:
+  group: nexus-vime-android-${{ github.ref }}
+  cancel-in-progress: true
 on:
   workflow_dispatch:
   push:
