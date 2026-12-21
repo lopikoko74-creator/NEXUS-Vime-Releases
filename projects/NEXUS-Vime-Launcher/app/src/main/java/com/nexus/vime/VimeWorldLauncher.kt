@@ -32,6 +32,7 @@ object VimeWorldLauncher {
             Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 60),
             Triple("NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN", "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END", 8),
             Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 8),
+            Triple("NEXUS_VIME_RUNTIME_STATE_BEGIN", "NEXUS_VIME_RUNTIME_STATE_END", 100),
             Triple("NEXUS_VIME_WEBKIT_LOGS_BEGIN", "NEXUS_VIME_WEBKIT_LOGS_END", 12),
             Triple("NEXUS_VIME_BOX64_LOG_BEGIN", "NEXUS_VIME_BOX64_LOG_END", 18)
         )
@@ -292,6 +293,28 @@ object VimeWorldLauncher {
                 printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
             fi
             echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process and thread snapshot'
+            ps -eLf 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 100 || true
+            echo '--- main process threads and wait channels'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s\\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan"
+            done | head -n 48
+            echo '--- loaded GUI and graphics libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 80 || true
+            echo '--- open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                printf '%s -> %s\\n' "${'$'}{fd##*/}" "${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+            done | head -n 80
+            echo '--- process environment markers'
+            tr '\\000' '\\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR)=' | head -n 40 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
             echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
             for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
                 if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
