@@ -29,7 +29,7 @@ object VimeWorldLauncher {
             Triple("NEXUS_VIME_X11_WINDOW_TREE_BEGIN", "NEXUS_VIME_X11_WINDOW_TREE_END", 10),
             Triple("NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN", "NEXUS_VIME_X11_ROOT_PROPERTIES_END", 6),
             Triple("NEXUS_VIME_X11_SOCKET_CHECK_BEGIN", "NEXUS_VIME_X11_SOCKET_CHECK_END", 6),
-            Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 12),
+            Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 26),
             Triple("NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN", "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END", 8),
             Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 8),
             Triple("NEXUS_VIME_WEBKIT_LOGS_BEGIN", "NEXUS_VIME_WEBKIT_LOGS_END", 12),
@@ -253,7 +253,24 @@ object VimeWorldLauncher {
             DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
             echo NEXUS_VIME_X11_SOCKET_CHECK_END
             echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
             ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
             echo NEXUS_VIME_PROCESS_TREE_END
             echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
             printf 'kernel='; uname -a
