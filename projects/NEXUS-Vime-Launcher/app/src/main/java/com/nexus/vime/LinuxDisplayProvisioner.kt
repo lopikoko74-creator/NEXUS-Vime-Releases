@@ -83,14 +83,27 @@ object LinuxDisplayProvisioner {
             # Clean up display processes left behind if Android previously stopped PRoot.
             pkill -x x11vnc 2>/dev/null || true
             pkill -x Xvfb 2>/dev/null || true
-            rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
-            echo NEXUS_DISPLAY_SCRIPT_REV=2026-12-14-r5
+            rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid /tmp/.X0-lock /tmp/.X11-unix/X0
+            mkdir -p /tmp/.X11-unix
+            chmod 1777 /tmp/.X11-unix || true
+            : > /tmp/nexus-xvfb.log
+            echo NEXUS_DISPLAY_SCRIPT_REV=2026-12-21-r6
             echo NEXUS_XVFB_START
-            Xvfb :0 -screen 0 ${displayWidth}x${displayHeight}x24 -ac -extension MIT-SHM +render -noreset >/tmp/nexus-xvfb.log 2>&1 &
+            Xvfb :0 -screen 0 ${displayWidth}x${displayHeight}x24 -ac -nolisten tcp -extension MIT-SHM +render -noreset >/tmp/nexus-xvfb.log 2>&1 &
             XVFB_PID=$!
             echo "${'$'}XVFB_PID" > /tmp/nexus-xvfb.pid
             sleep 2
-            DISPLAY=:0 xdpyinfo >/dev/null
+            if ! kill -0 "${'$'}XVFB_PID" 2>/dev/null; then
+                echo NEXUS_XVFB_PROCESS_EXITED
+                cat /tmp/nexus-xvfb.log 2>&1 || true
+                exit 31
+            fi
+            if ! DISPLAY=:0 xdpyinfo >/dev/null 2>&1; then
+                echo NEXUS_XVFB_XDPYINFO_FAILED
+                cat /tmp/nexus-xvfb.log 2>&1 || true
+                ls -la /tmp/.X11-unix /tmp/.X0-lock 2>&1 || true
+                exit 32
+            fi
             # Keep the display empty until the real VimeWorld window is created.
             echo NEXUS_XVFB_READY
             echo NEXUS_VNC_START
