@@ -29,7 +29,6 @@ object VimeWorldLauncher {
             Triple("NEXUS_VIME_X11_WINDOW_TREE_BEGIN", "NEXUS_VIME_X11_WINDOW_TREE_END", 10),
             Triple("NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN", "NEXUS_VIME_X11_ROOT_PROPERTIES_END", 6),
             Triple("NEXUS_VIME_X11_SOCKET_CHECK_BEGIN", "NEXUS_VIME_X11_SOCKET_CHECK_END", 6),
-            Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 26),
             Triple("NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN", "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END", 8),
             Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 8),
             Triple("NEXUS_VIME_WEBKIT_LOGS_BEGIN", "NEXUS_VIME_WEBKIT_LOGS_END", 12),
@@ -41,6 +40,32 @@ object VimeWorldLauncher {
             if (start < 0) continue
             val end = (start + 1 until lines.size).firstOrNull { lines[it].contains(endMarker) } ?: continue
             selected += lines.subList(start, end + 1).takeLast(limit + 2)
+        }
+        val processStart = lines.indexOfLast { it.contains("NEXUS_VIME_PROCESS_TREE_BEGIN") }
+        if (processStart >= 0) {
+            val processEnd = (processStart + 1 until lines.size).firstOrNull {
+                lines[it].contains("NEXUS_VIME_PROCESS_TREE_END")
+            } ?: lines.lastIndex
+            val processLines = lines.subList(processStart, processEnd + 1)
+            selected += processLines.filter { line ->
+                line.contains("NEXUS_VIME_PROCESS_TREE_BEGIN") ||
+                    line.contains("NEXUS_VIME_PROCESS_TREE_END") ||
+                    line.startsWith("---") ||
+                    line.startsWith("proc_exe_") ||
+                    line.startsWith("Name:") ||
+                    line.startsWith("State:") ||
+                    line.startsWith("Pid:") ||
+                    line.startsWith("PPid:") ||
+                    line.startsWith("Threads:") ||
+                    line.startsWith("VmRSS:") ||
+                    line.startsWith("VmSize:") ||
+                    line.startsWith("cmdline=") ||
+                    line.startsWith("children=") ||
+                    line.startsWith("wchan=") ||
+                    line.startsWith("child_pid=") ||
+                    line.startsWith("child_cmdline=") ||
+                    line.startsWith("child_wchan=")
+            }.take(40)
         }
         lines.filter {
             it.contains("NEXUS_VIME_WINDOW_MISSING") ||
@@ -253,8 +278,8 @@ object VimeWorldLauncher {
             DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
             echo NEXUS_VIME_X11_SOCKET_CHECK_END
             echo NEXUS_VIME_PROCESS_TREE_BEGIN
-            echo '--- ps snapshot'
-            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- targeted launcher ps snapshot'
+            ps -o pid,ppid,stat,comm,args -p "$VIME_PID" 2>&1 || true
             echo '--- launcher proc snapshot'
             echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
             printf 'proc_exe_hex='
