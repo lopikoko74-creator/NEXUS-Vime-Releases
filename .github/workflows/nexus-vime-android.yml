@@ -12,6 +12,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Validate VimeWorld runtime probe script
+        run: |
+          set -euo pipefail
+          sh -n projects/NEXUS-Vime-Launcher/app/src/main/assets/vimeworld-gui-probe.sh
+          grep -q 'NEXUS_VIME_GUI_PROBE_BEGIN' projects/NEXUS-Vime-Launcher/app/src/main/assets/vimeworld-gui-probe.sh
+          grep -q 'NEXUS_WEBKIT_SESSION_CREATED' projects/NEXUS-Vime-Launcher/app/src/main/assets/vimeworld-gui-probe.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
