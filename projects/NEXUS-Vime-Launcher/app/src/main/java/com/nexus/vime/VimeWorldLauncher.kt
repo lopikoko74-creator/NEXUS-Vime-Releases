@@ -231,17 +231,18 @@ object VimeWorldLauncher {
             echo "NEXUS_VIME_WORKDIR=${'$'}PWD"
             sha256sum "${'$'}SOURCE_BIN" "${'$'}APP_BIN" 2>/dev/null || true
             readelf -h "${'$'}APP_BIN" | grep -E 'Class:|Machine:' || true
-            echo NEXUS_VIME_LAUNCH_BEGIN
-            BOX64_LOG_FILE=/tmp/nexus-vime-box64.log
-            : > "${'$'}BOX64_LOG_FILE"
-            /usr/local/bin/box64 "${'$'}APP_BIN" > "${'$'}BOX64_LOG_FILE" 2>&1 &
-            VIME_PID=${'$'}!
-            # The WebKit probe runs before the game and can leave helper windows.
-            # Stop its processes so they cannot produce a false-positive readiness signal.
+            # The WebKit probe above runs before VimeWorld and may leave helper
+            # processes/windows behind. Clean them before starting the game to
+            # avoid killing VimeWorld's own WebKit children after launch.
             pkill -x WebKitWebDriver 2>/dev/null || true
             pkill -x WebKitWebProcess 2>/dev/null || true
             pkill -x WebKitNetworkProcess 2>/dev/null || true
             sleep 1
+            echo NEXUS_VIME_LAUNCH_BEGIN
+            BOX64_LOG_FILE=/tmp/nexus-vime-box64.log
+            : > "${'$'}BOX64_LOG_FILE"
+            /usr/local/bin/box64 "${'$'}APP_BIN" > "${'$'}BOX64_LOG_FILE" 2>&1 &
+            VIME_PID=$!
             WINDOW_FOUND=0
             WINDOW_TREE=""
             WINDOW_OWNER_PID=""
