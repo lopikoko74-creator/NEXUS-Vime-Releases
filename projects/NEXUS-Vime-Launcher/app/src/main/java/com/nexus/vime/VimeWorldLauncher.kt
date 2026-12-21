@@ -17,6 +17,42 @@ object VimeWorldLauncher {
     @Volatile private var gameProcess: Process? = null
     @Volatile private var lastOutput: String = ""
 
+    /**
+     * Keeps only the diagnostic sections that explain why the GUI did not
+     * create a usable X11 window. Avoid attaching hundreds of package/runtime
+     * lines to the Android error dialog.
+     */
+    private fun diagnosticSummary(raw: String): String {
+        if (raw.isBlank()) return "Диагностический журнал пуст."
+        val lines = raw.lineSequence().toList()
+        val sections = listOf(
+            Triple("NEXUS_VIME_X11_WINDOW_TREE_BEGIN", "NEXUS_VIME_X11_WINDOW_TREE_END", 10),
+            Triple("NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN", "NEXUS_VIME_X11_ROOT_PROPERTIES_END", 6),
+            Triple("NEXUS_VIME_X11_SOCKET_CHECK_BEGIN", "NEXUS_VIME_X11_SOCKET_CHECK_END", 6),
+            Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 12),
+            Triple("NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN", "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END", 8),
+            Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 8),
+            Triple("NEXUS_VIME_WEBKIT_LOGS_BEGIN", "NEXUS_VIME_WEBKIT_LOGS_END", 12),
+            Triple("NEXUS_VIME_BOX64_LOG_BEGIN", "NEXUS_VIME_BOX64_LOG_END", 18)
+        )
+        val selected = mutableListOf<String>()
+        for ((startMarker, endMarker, limit) in sections) {
+            val start = lines.indexOfLast { it.contains(startMarker) }
+            if (start < 0) continue
+            val end = (start + 1 until lines.size).firstOrNull { lines[it].contains(endMarker) } ?: continue
+            selected += lines.subList(start, end + 1).takeLast(limit + 2)
+        }
+        lines.filter {
+            it.contains("NEXUS_VIME_WINDOW_MISSING") ||
+                it.contains("NEXUS_VIME_WINDOW_READY") ||
+                it.contains("NEXUS_VIME_ENTRY=") ||
+                it.contains("NEXUS_VIME_GTK_MODE=")
+        }.takeLast(6).forEach { selected += it }
+        val result = selected.distinct().joinToString("\n").takeLast(6_500)
+        return if (result.isNotBlank()) result
+        else ShortLog.compact(raw, 28, 3_600)
+    }
+
     fun start(context: Context, debFile: File, progress: (String) -> Unit = {}): Result = runCatching {
         require(DebianRootfsProvisioner.installed(context)) { "Debian ARM64 ещё не установлен." }
         require(debFile.isFile && debFile.length() > 0L) { "Оригинальный VimeWorld DEB не найден." }
@@ -310,12 +346,12 @@ object VimeWorldLauncher {
             process.destroyForcibly()
             reader.join(1500)
             error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
-                synchronized(output) { output.toString() })
+                diagnosticSummary(synchronized(output) { output.toString() }))
         }
         val prelaunchLog = synchronized(output) { output.toString() }
         if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
             reader.join(1500)
-            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + prelaunchLog)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
         }
         if (!windowReady.await(100, TimeUnit.SECONDS)) {
             process.destroyForcibly()
@@ -327,13 +363,13 @@ object VimeWorldLauncher {
         if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
             process.destroyForcibly()
             reader.join(1500)
-            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + windowLog)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
         }
         if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
             reader.join(1500)
             val earlyLog = synchronized(output) { output.toString() }
             error("VimeWorld закрылся после создания окна. Код: " +
-                process.exitValue() + ".\\n" + earlyLog)
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
         }
 
         gameProcess = process
