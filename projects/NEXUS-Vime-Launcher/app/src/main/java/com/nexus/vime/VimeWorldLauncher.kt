@@ -29,6 +29,8 @@ object VimeWorldLauncher {
             Triple("NEXUS_VIME_X11_WINDOW_TREE_BEGIN", "NEXUS_VIME_X11_WINDOW_TREE_END", 10),
             Triple("NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN", "NEXUS_VIME_X11_ROOT_PROPERTIES_END", 6),
             Triple("NEXUS_VIME_X11_SOCKET_CHECK_BEGIN", "NEXUS_VIME_X11_SOCKET_CHECK_END", 6),
+            Triple("NEXUS_VIME_OFFICIAL_ENTRYPOINT_BEGIN", "NEXUS_VIME_OFFICIAL_ENTRYPOINT_END", 28),
+            Triple("NEXUS_VIME_GUI_PROBE_BEGIN", "NEXUS_VIME_GUI_PROBE_END", 36),
             Triple("NEXUS_VIME_PROCESS_TREE_BEGIN", "NEXUS_VIME_PROCESS_TREE_END", 60),
             Triple("NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN", "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END", 8),
             Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 8),
@@ -74,6 +76,12 @@ object VimeWorldLauncher {
         val loader32 = File(native, "libproot_loader32.so")
         check(proot.canExecute() && loader.canExecute() && loader32.canExecute()) {
             "Не найдены компоненты PRoot."
+        }
+
+        val guiProbe = File(root, "tmp/nexus-vime-gui-probe.sh")
+        guiProbe.parentFile?.mkdirs()
+        context.assets.open("vimeworld-gui-probe.sh").use { input ->
+            guiProbe.outputStream().use { output -> input.copyTo(output) }
         }
 
         val script = """
@@ -192,6 +200,7 @@ object VimeWorldLauncher {
                 if [ -n "${'$'}DPKG_AUDIT" ]; then echo "${'$'}DPKG_AUDIT"; exit 42; fi
             fi
             echo NEXUS_VIME_AMD64_GTK_WEBKIT_READY
+            sh /tmp/nexus-vime-gui-probe.sh
             echo NEXUS_VIME_AUDIO_X86_64_OK
             dpkg -s vimeworld-launcher | grep '^Status:'
             dpkg -s vimeworld-launcher | grep '^Status:'
