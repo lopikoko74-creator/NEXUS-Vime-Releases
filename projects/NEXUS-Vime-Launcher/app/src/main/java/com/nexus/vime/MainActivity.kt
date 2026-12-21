@@ -32,9 +32,17 @@ class MainActivity : Activity() {
     private var pendingPlayAfterDebSelection = false
     private val launchLogFile by lazy { java.io.File(filesDir, "nexus-launch.log") }
 
+    private fun recentLogText(raw: String, maxLines: Int = 24, maxChars: Int = 3200): String {
+        val joined = raw.lineSequence().toList().takeLast(maxLines).joinToString("\n")
+        return if (joined.length <= maxChars) joined else "…\n" + joined.takeLast(maxChars)
+    }
+
     @Synchronized private fun appendLaunchLog(message: String) {
         runCatching {
-            launchLogFile.appendText("[${java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date())}] ${ShortLog.compact(message, 10, 1400)}\n")
+            launchLogFile.appendText("[${java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date())}] ${ShortLog.compact(message, 8, 900)}\n")
+            if (launchLogFile.length() > 12_000L) {
+                launchLogFile.writeText(recentLogText(launchLogFile.readText(), 70, 9_000))
+            }
         }
     }
 
@@ -57,7 +65,7 @@ class MainActivity : Activity() {
     }
 
     private fun showLaunchLogs() {
-        val content = if (launchLogFile.isFile) launchLogFile.readText() else "Журнал пока пуст. Нажми «Играть», чтобы записать этапы запуска."
+        val content = if (launchLogFile.isFile) recentLogText(launchLogFile.readText(), 28, 3600) else "Журнал пока пуст. Нажми «Играть», чтобы записать этапы запуска."
         val view = TextView(this).apply {
             text = content
             textSize = 12f
@@ -206,7 +214,7 @@ class MainActivity : Activity() {
                 updateOperation(name)
                 val result = action()
                 report.appendLine("=== $name ===")
-                report.appendLine(result.second)
+                report.appendLine(ShortLog.compact(result.second, 8, 900))
                 report.appendLine()
                 appendLaunchLog("$name\n${ShortLog.compact(result.second, 8, 1000)}")
                 return result.first
@@ -277,7 +285,8 @@ class MainActivity : Activity() {
                 report.appendLine("ОСТАНОВЛЕНО: $failure")
             }
             appendLaunchLog(if (success) "VimeWorld process confirmed alive for 15 seconds; visible rendering still requires device confirmation." else "Подготовка завершилась ошибкой: $failure")
-            val finalReport = report.toString()
+            val finalReport = recentLogText(report.toString(), 30, 4200)
+            appendLaunchLog("ИТОГ ЗАПУСКА\n$finalReport")
             runOnUiThread {
                 playSetupRunning = false
                 operationOverlay?.visibility = View.GONE
@@ -290,10 +299,11 @@ class MainActivity : Activity() {
                     status.text = "Подготовка остановлена: " + failure
                     AlertDialog.Builder(this)
                         .setTitle("Не удалось запустить VimeWorld")
-                        .setMessage(failure + "\n\n" + ShortLog.compact(finalReport, 24, 3800))
+                        .setMessage(failure + "\n\n" + finalReport)
                         .setNeutralButton("КОПИРОВАТЬ ОТЧЁТ") { _, _ ->
                             val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS Play setup report", finalReport))
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS Play recent report", finalReport))
+                            Toast.makeText(this, "Скопированы последние строки отчёта", Toast.LENGTH_SHORT).show()
                         }
                         .setPositiveButton("ЗАКРЫТЬ", null)
                         .show()
