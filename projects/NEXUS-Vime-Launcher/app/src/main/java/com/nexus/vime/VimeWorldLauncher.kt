@@ -116,6 +116,9 @@ object VimeWorldLauncher {
             # Disable WebKit's nested Linux sandbox inside Android PRoot.
             export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
             export G_MESSAGES_DEBUG=all
+            export GTK_USE_PORTAL=0
+            export NO_AT_BRIDGE=1
+            export GIO_USE_NETWORK_MONITOR=base
             mkdir -p /tmp/runtime-root /tmp /var/tmp
             chmod 700 /tmp/runtime-root
             cleanup_vimeworld() {
