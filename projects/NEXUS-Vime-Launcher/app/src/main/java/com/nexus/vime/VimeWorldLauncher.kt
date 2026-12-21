@@ -263,6 +263,7 @@ object VimeWorldLauncher {
             printf 'bwrap='; command -v bwrap 2>&1 || true
             bwrap --version 2>&1 || true
             dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
             echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
             if [ -r "/proc/${'$'}VIME_PID/status" ]; then
                 grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
