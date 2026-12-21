@@ -294,26 +294,59 @@ object VimeWorldLauncher {
             fi
             echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
             echo NEXUS_VIME_RUNTIME_STATE_BEGIN
-            echo '--- process and thread snapshot'
-            ps -eLf 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 100 || true
-            echo '--- main process threads and wait channels'
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\\n' | sort -u | tr '\\n' ' ')"
+            printf 'children=%s\\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
             for task in /proc/${'$'}VIME_PID/task/*; do
                 [ -d "${'$'}task" ] || continue
                 tid="${'$'}{task##*/}"
                 comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
                 state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
                 wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
-                printf 'tid=%s comm=%s state=%s wchan=%s\\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan"
-            done | head -n 48
-            echo '--- loaded GUI and graphics libraries'
-            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 80 || true
-            echo '--- open descriptors'
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
             for fd in /proc/${'$'}VIME_PID/fd/*; do
                 [ -e "${'$'}fd" ] || continue
-                printf '%s -> %s\\n' "${'$'}{fd##*/}" "${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
-            done | head -n 80
-            echo '--- process environment markers'
-            tr '\\000' '\\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR)=' | head -n 40 || true
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\\000' '\\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
             echo NEXUS_VIME_RUNTIME_STATE_END
             echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
             for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
