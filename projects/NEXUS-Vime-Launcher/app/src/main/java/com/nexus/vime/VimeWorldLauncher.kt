@@ -114,6 +114,9 @@ object VimeWorldLauncher {
             # Disable WebKit's nested Linux sandbox inside Android PRoot.
             export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
             export G_MESSAGES_DEBUG=all
+            export GTK_USE_PORTAL=0
+            export NO_AT_BRIDGE=1
+            export GIO_USE_NETWORK_MONITOR=base
             mkdir -p /tmp/runtime-root /tmp /var/tmp
             chmod 700 /tmp/runtime-root
             cleanup_vimeworld() {
@@ -201,15 +204,25 @@ object VimeWorldLauncher {
             APP_BIN="${'$'}APP_DIR/vimeworld-launcher"
             PACKAGE_VERSION="${'$'}(cat /usr/lib/vimeworld/version 2>/dev/null || echo unknown)"
             STAMP="${'$'}APP_DIR/.package-version"
-            mkdir -p "${'$'}APP_DIR"
-            if [ ! -x "${'$'}APP_BIN" ] || [ "${'$'}(cat "${'$'}STAMP" 2>/dev/null || true)" != "${'$'}PACKAGE_VERSION" ]; then
-                cp /usr/lib/vimeworld/vimeworld-launcher "${'$'}APP_BIN.tmp"
+            mkdir -p "${'$'}APP_DIR" "${'$'}HOME/.config" "${'$'}HOME/.cache"
+            SOURCE_BIN=/usr/lib/vimeworld/vimeworld-launcher
+            if [ ! -x "${'$'}APP_BIN" ] || ! cmp -s "${'$'}SOURCE_BIN" "${'$'}APP_BIN" || [ "${'$'}(cat "${'$'}STAMP" 2>/dev/null || true)" != "${'$'}PACKAGE_VERSION" ]; then
+                cp "${'$'}SOURCE_BIN" "${'$'}APP_BIN.tmp"
                 chmod 755 "${'$'}APP_BIN.tmp"
                 mv -f "${'$'}APP_BIN.tmp" "${'$'}APP_BIN"
                 printf '%s\n' "${'$'}PACKAGE_VERSION" > "${'$'}STAMP"
             fi
             test -x "${'$'}APP_BIN"
+            APP_WORKDIR=/usr/lib/vimeworld
+            DESKTOP_FILE="$(find /usr/share/applications /usr/local/share/applications -maxdepth 2 -type f -iname '*vime*.desktop' -print 2>/dev/null | head -n 1)"
+            if [ -n "${'$'}DESKTOP_FILE" ]; then
+                DESKTOP_PATH="$(sed -n 's/^Path=//p' "${'$'}DESKTOP_FILE" | head -n 1)"
+                if [ -n "${'$'}DESKTOP_PATH" ] && [ -d "${'$'}DESKTOP_PATH" ]; then APP_WORKDIR="${'$'}DESKTOP_PATH"; fi
+            fi
+            cd "${'$'}APP_WORKDIR"
             echo "NEXUS_VIME_ENTRY=${'$'}APP_BIN"
+            echo "NEXUS_VIME_WORKDIR=${'$'}PWD"
+            sha256sum "${'$'}SOURCE_BIN" "${'$'}APP_BIN" 2>/dev/null || true
             readelf -h "${'$'}APP_BIN" | grep -E 'Class:|Machine:' || true
             echo NEXUS_VIME_LAUNCH_BEGIN
             BOX64_LOG_FILE=/tmp/nexus-vime-box64.log
