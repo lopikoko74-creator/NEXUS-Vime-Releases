@@ -357,7 +357,7 @@ object VimeWorldLauncher {
             process.destroyForcibly()
             reader.join(1500)
             error("VimeWorld не создал окно X11 за 100 секунд.\\n" +
-                synchronized(output) { output.toString() })
+                diagnosticSummary(synchronized(output) { output.toString() }))
         }
         val windowLog = synchronized(output) { output.toString() }
         if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
@@ -384,7 +384,7 @@ object VimeWorldLauncher {
         })
     }.getOrElse {
         Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
-            "\n" + lastOutput.takeLast(14_000))
+            "\n" + diagnosticSummary(lastOutput))
     }
 
     fun isRunning(): Boolean = gameProcess?.isAlive == true
