@@ -213,10 +213,18 @@ class MainActivity : Activity() {
                 appendLaunchLog("НАЧАЛО ЭТАПА: $name")
                 updateOperation(name)
                 val result = action()
+                val isLaunchStage = name.contains("ЭТАП 9/9")
+                // Keep the targeted X11/WebKit/Box64 report from stage 9 intact.
+                // Earlier provisioning stages still use short progress snippets.
+                val stageReport = if (isLaunchStage) {
+                    ShortLog.compact(result.second, 64, 7_000)
+                } else {
+                    ShortLog.compact(result.second, 8, 900)
+                }
                 report.appendLine("=== $name ===")
-                report.appendLine(ShortLog.compact(result.second, 8, 900))
+                report.appendLine(stageReport)
                 report.appendLine()
-                appendLaunchLog("$name\n${ShortLog.compact(result.second, 8, 1000)}")
+                appendLaunchLog("$name\n${if (isLaunchStage) stageReport else ShortLog.compact(result.second, 8, 1000)}")
                 return result.first
             }
             var success = false
@@ -285,7 +293,7 @@ class MainActivity : Activity() {
                 report.appendLine("ОСТАНОВЛЕНО: $failure")
             }
             appendLaunchLog(if (success) "VimeWorld process confirmed alive for 15 seconds; visible rendering still requires device confirmation." else "Подготовка завершилась ошибкой: $failure")
-            val finalReport = recentLogText(report.toString(), 30, 4200)
+            val finalReport = recentLogText(report.toString(), 90, 9_000)
             appendLaunchLog("ИТОГ ЗАПУСКА\n$finalReport")
             runOnUiThread {
                 playSetupRunning = false
