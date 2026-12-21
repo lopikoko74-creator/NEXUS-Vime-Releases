@@ -249,43 +249,43 @@ object VimeWorldLauncher {
             # Require a sufficiently large X11 window whose _NET_WM_PID belongs
             # to VimeWorld or one of its descendants. A random WebKit probe window
             # or another stale X11 client must never mark the game as ready.
-            for attempt in $(seq 1 90); do
-                if ! kill -0 "$VIME_PID" 2>/dev/null; then
+            for attempt in ${'$'}(seq 1 90); do
+                if ! kill -0 "${'$'}VIME_PID" 2>/dev/null; then
                     break
                 fi
-                WINDOW_TREE="$(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
-                VIME_PIDS="$VIME_PID"
+                WINDOW_TREE="${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
                 for depth in 1 2 3 4 5 6; do
-                    NEW_PIDS="$(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" $VIME_PIDS " 'index(parents, " " $2 " ") { print $1 }')"
-                    [ -n "$NEW_PIDS" ] || break
-                    VIME_PIDS="$VIME_PIDS $NEW_PIDS"
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
                 done
-                for WINDOW_ID in $(printf '%s\n' "$WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print $1}'); do
-                    WINDOW_LINE="$(printf '%s\n' "$WINDOW_TREE" | awk -v id="$WINDOW_ID" '$1 == id {print; exit}')"
-                    WINDOW_GEOMETRY="$(printf '%s\n' "$WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)$/\1/p')"
-                    [ -n "$WINDOW_GEOMETRY" ] || continue
-                    WINDOW_WIDTH="$(printf '%s' "$WINDOW_GEOMETRY" | cut -d x -f 1)"
-                    WINDOW_HEIGHT="$(printf '%s' "$WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
-                    [ "$WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
-                    [ "$WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
-                    WINDOW_OWNER_PID="$(DISPLAY=:0 xprop -id "$WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)$/\1/p')"
-                    [ -n "$WINDOW_OWNER_PID" ] || continue
-                    case " $VIME_PIDS " in
-                        *" $WINDOW_OWNER_PID "*)
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
                             WINDOW_FOUND=1
-                            WINDOW_OWNER_ID="$WINDOW_ID"
-                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=$WINDOW_ID pid=$WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
                             break
                             ;;
                     esac
                 done
-                [ "$WINDOW_FOUND" -eq 1 ] && break
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
                 sleep 1
             done
-            if [ "$WINDOW_FOUND" -ne 1 ]; then
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
                 echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
-                echo "NEXUS_VIME_EXPECTED_PID=$VIME_PID"
-                echo "NEXUS_VIME_DESCENDANT_PIDS=$VIME_PIDS"
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
             fi
             echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
             printf '%s\\n' "${'$'}WINDOW_TREE"
