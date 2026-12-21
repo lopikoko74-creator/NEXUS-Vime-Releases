@@ -217,7 +217,7 @@ class MainActivity : Activity() {
                 // Keep the targeted X11/WebKit/Box64 report from stage 9 intact.
                 // Earlier provisioning stages still use short progress snippets.
                 val stageReport = if (isLaunchStage) {
-                    ShortLog.compact(result.second, 64, 7_000)
+                    ShortLog.compact(result.second, 84, 8_500)
                 } else {
                     ShortLog.compact(result.second, 8, 900)
                 }
