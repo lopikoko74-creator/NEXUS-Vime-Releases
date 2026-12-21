@@ -74,6 +74,7 @@ object VimeWorldLauncher {
             export GDK_GL=disable
             export WEBKIT_DISABLE_COMPOSITING_MODE=1
             export WEBKIT_DISABLE_DMABUF_RENDERER=1
+            export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
             export G_MESSAGES_DEBUG=all
             mkdir -p /tmp/runtime-root /tmp /var/tmp
             chmod 700 /tmp/runtime-root
@@ -174,7 +175,8 @@ object VimeWorldLauncher {
             readelf -h "${'$'}APP_BIN" | grep -E 'Class:|Machine:' || true
             echo NEXUS_VIME_LAUNCH_BEGIN
             BOX64_LOG_FILE=/tmp/nexus-vime-box64.log
-            : > "${'
+            : > "${'$'}BOX64_LOG_FILE"
+            /usr/local/bin/box64 "${'$'}APP_BIN" > "${'$'}BOX64_LOG_FILE" 2>&1 &
             VIME_PID=${'$'}!
             WINDOW_FOUND=0
             WINDOW_TREE=""
