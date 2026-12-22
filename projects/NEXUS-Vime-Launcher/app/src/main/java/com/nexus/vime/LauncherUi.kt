@@ -2,6 +2,9 @@ package com.nexus.vime
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -55,225 +58,107 @@ class LauncherUi(
      * are available without adding visual clutter to the home screen.
      */
     private fun homePage(): View {
-        val landscape = activity.resources.displayMetrics.widthPixels >
-            activity.resources.displayMetrics.heightPixels
-        val page = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(
-                dp(if (landscape) 30 else 22),
-                dp(if (landscape) 18 else 14),
-                dp(if (landscape) 30 else 22),
-                dp(if (landscape) 18 else 18)
-            )
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(7, 12, 22), Color.rgb(10, 23, 38), Color.rgb(8, 13, 23))
-            )
-        }
+        val root = android.widget.FrameLayout(activity)
+        root.setBackgroundColor(Color.rgb(52, 126, 207))
+        root.addView(PixelWorldScene(activity), android.widget.FrameLayout.LayoutParams(-1, -1))
 
-        val header = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val brand = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        brand.addView(TextView(activity).apply {
-            text = "NEXUS"
-            textSize = 12f
-            letterSpacing = 0.24f
-            setTextColor(accent)
-            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-        })
-        brand.addView(TextView(activity).apply {
-            text = "VIME WORLD"
-            textSize = 10f
-            letterSpacing = 0.16f
-            setTextColor(muted)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        })
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-
-        fun headerAction(glyph: String, description: String, tint: Int, action: () -> Unit): TextView =
+        fun roundAction(glyph: String, description: String, action: () -> Unit): TextView =
             TextView(activity).apply {
                 text = glyph
-                textSize = 22f
+                textSize = 25f
                 gravity = Gravity.CENTER
-                setTextColor(tint)
-                background = outlined(panel2, 15, Color.argb(55, 119, 169, 208))
+                setTextColor(Color.BLACK)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(238, 255, 255, 255))
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(3), Color.BLACK)
+                }
+                elevation = dp(5).toFloat()
+                contentDescription = description
                 isClickable = true
                 isFocusable = true
-                contentDescription = description
                 setOnClickListener { action() }
             }
 
-        header.addView(headerAction("≡", "Открыть журнал запуска", white, onLogs),
-            LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
-        header.addView(headerAction("↻", "Проверить обновления лаунчера", accent, onUpdate),
-            LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
-        header.addView(headerAction("⚙", "Открыть настройки", white) { showSettings() },
-            LinearLayout.LayoutParams(dp(46), dp(46)))
-        page.addView(header, LinearLayout.LayoutParams(-1, dp(50)))
+        val menu = roundAction("☰", "Открыть меню", onLogs)
+        val menuParams = android.widget.FrameLayout.LayoutParams(dp(58), dp(58), Gravity.TOP or Gravity.RIGHT)
+        menuParams.setMargins(0, dp(18), dp(18), 0)
+        root.addView(menu, menuParams)
 
-        page.addView(space(if (landscape) 14 else 22))
-        val hero = LinearLayout(activity).apply {
-            orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(if (landscape) 28 else 20), dp(if (landscape) 24 else 26),
-                dp(if (landscape) 28 else 20), dp(if (landscape) 24 else 26))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(20, 39, 59), Color.rgb(15, 27, 43), Color.rgb(13, 22, 36))
-            ).apply {
-                cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), Color.argb(90, 91, 174, 226))
-            }
-            elevation = dp(8).toFloat()
-        }
+        val profile = roundAction("●", "Профиль и настройки") { showUserMenu(profileAnchor(root)) }
+        val profileParams = android.widget.FrameLayout.LayoutParams(dp(58), dp(58), Gravity.TOP or Gravity.RIGHT)
+        profileParams.setMargins(0, dp(18), dp(92), 0)
+        root.addView(profile, profileParams)
+        profile.setOnClickListener { showUserMenu(profile) }
 
-        val identity = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = if (landscape) Gravity.CENTER_VERTICAL else Gravity.CENTER
-        }
-        val mark = TextView(activity).apply {
+        val logo = TextView(activity).apply {
             text = "N"
-            textSize = if (landscape) 48f else 42f
+            textSize = 190f
             gravity = Gravity.CENTER
-            setTextColor(white)
+            setTextColor(Color.rgb(29, 183, 255))
             typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(45, 157, 231), Color.rgb(37, 91, 174))
-            ).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(130, 170, 224, 255))
+            setShadowLayer(dp(2).toFloat(), 0f, dp(8).toFloat(), Color.argb(170, 0, 0, 0))
+            setPadding(dp(10), 0, dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(44).toFloat()
             }
-            elevation = dp(6).toFloat()
+            elevation = dp(12).toFloat()
+            contentDescription = "NEXUS"
         }
-        identity.addView(mark, LinearLayout.LayoutParams(dp(landscape.let { if (it) 78 else 70 }),
-            dp(if (landscape) 78 else 70)).apply {
-            gravity = if (landscape) Gravity.START else Gravity.CENTER_HORIZONTAL
-        })
-        identity.addView(space(14))
-        identity.addView(TextView(activity).apply {
-            text = "ТВОЙ МИР.\nТВОЙ СТАРТ."
-            textSize = if (landscape) 28f else 27f
-            setTextColor(white)
-            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-            gravity = if (landscape) Gravity.START else Gravity.CENTER
-            letterSpacing = 0.025f
-            setLineSpacing(dp(1).toFloat(), 1f)
-        })
-        identity.addView(space(8))
-        identity.addView(TextView(activity).apply {
-            text = "VimeWorld на Android"
-            textSize = 14f
-            setTextColor(Color.rgb(160, 190, 216))
-            gravity = if (landscape) Gravity.START else Gravity.CENTER
-        })
-        identity.addView(space(16))
-        val edition = TextView(activity).apply {
-            text = "NEXUS EDITION   •   ${BuildConfig.VERSION_NAME}"
-            textSize = 9f
-            letterSpacing = 0.10f
-            setTextColor(accent)
-            gravity = if (landscape) Gravity.START else Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        }
-        identity.addView(edition)
+        val logoParams = android.widget.FrameLayout.LayoutParams(dp(190), dp(220), Gravity.LEFT or Gravity.CENTER_VERTICAL)
+        logoParams.leftMargin = dp(54)
+        root.addView(logo, logoParams)
 
-        val launch = LinearLayout(activity).apply {
+        val playOuter = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(if (landscape) 22 else 0), dp(if (landscape) 0 else 24),
-                dp(if (landscape) 0 else 0), 0)
-        }
-        val play = TextView(activity).apply {
-            text = "▶   ИГРАТЬ"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(4, 24, 22))
-            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(80, 225, 167), Color.rgb(42, 190, 143))
-            ).apply {
-                cornerRadius = dp(17).toFloat()
-                setStroke(dp(1), Color.argb(120, 194, 255, 227))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(42).toFloat()
             }
+            elevation = dp(14).toFloat()
             isClickable = true
             isFocusable = true
             contentDescription = "Запустить VimeWorld"
-            setPadding(dp(20), 0, dp(20), 0)
-            elevation = dp(7).toFloat()
             setOnClickListener { onPlay() }
         }
-        launch.addView(play, LinearLayout.LayoutParams(
-            if (landscape) dp(230) else dp(260), dp(62)))
-        launch.addView(space(10))
-        launch.addView(TextView(activity).apply {
-            text = "ЗАПУСК И ПРОВЕРКИ В ОДНОМ МЕСТЕ"
-            textSize = 9f
-            letterSpacing = 0.08f
+        val play = TextView(activity).apply {
+            text = "СТАРТ"
+            textSize = 27f
             gravity = Gravity.CENTER
-            setTextColor(muted)
-        })
-
-        hero.addView(identity, LinearLayout.LayoutParams(
-            if (landscape) 0 else -1, -2, if (landscape) 1f else 0f))
-        hero.addView(launch, LinearLayout.LayoutParams(
-            if (landscape) -2 else -1, -2))
-        page.addView(hero, LinearLayout.LayoutParams(-1, -2))
-
-        page.addView(space(if (landscape) 14 else 18))
-        val footer = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(13), dp(10), dp(13), dp(10))
-            background = outlined(Color.argb(95, 18, 30, 45), 14,
-                Color.argb(45, 111, 158, 194))
+            setTextColor(Color.BLACK)
+            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            setShadowLayer(dp(1).toFloat(), 0f, dp(2).toFloat(), Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(35, 190, 255), Color.rgb(0, 157, 244))
+            ).apply { cornerRadius = dp(34).toFloat() }
         }
-        footer.addView(TextView(activity).apply {
-            text = "◆"
-            textSize = 9f
-            setTextColor(green)
-        })
-        footer.addView(spaceHorizontal(8))
-        footer.addView(TextView(activity).apply {
-            text = "ANDROID EDITION"
-            textSize = 9f
-            letterSpacing = 0.12f
-            setTextColor(muted)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        })
-        footer.addView(spaceHorizontal(12))
-        footer.addView(View(activity).apply {
-            setBackgroundColor(Color.argb(70, 150, 178, 204))
-        }, LinearLayout.LayoutParams(dp(1), dp(12)))
-        footer.addView(spaceHorizontal(12))
-        footer.addView(TextView(activity).apply {
-            text = "ARM64  /  BOX64"
-            textSize = 9f
-            letterSpacing = 0.10f
-            setTextColor(muted)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        })
-        page.addView(footer, LinearLayout.LayoutParams(-2, -2))
-        page.addView(space(8))
-        page.addView(TextView(activity).apply {
-            text = "Открытая среда запуска • NEXUS"
+        playOuter.addView(play, LinearLayout.LayoutParams(-1, -1))
+        val playParams = android.widget.FrameLayout.LayoutParams(dp(310), dp(104), Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+        playParams.rightMargin = dp(48)
+        root.addView(playOuter, playParams)
+
+        val version = TextView(activity).apply {
+            text = "NEXUS VIME  •  ${BuildConfig.VERSION_NAME}"
             textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(Color.WHITE)
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(100, 120, 143))
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        val versionParams = android.widget.FrameLayout.LayoutParams(-2, dp(24), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        versionParams.bottomMargin = dp(8)
+        root.addView(version, versionParams)
 
         detachStatusView()
-        return page
+        return root
     }
 
-    private fun homePageLandscape(): View = homePage()
+    private fun profileAnchor(root: android.widget.FrameLayout): View = root.getChildAt(1)
 
     private fun settingsPage(): View {
         val content = column()
@@ -466,3 +351,74 @@ class LauncherUi(
     }
 }
 
+
+
+/** Lightweight, fully offline voxel landscape painted natively for the launcher home screen. */
+private class PixelWorldScene(context: android.content.Context) : View(context) {
+    private val paint = Paint().apply { isAntiAlias = false }
+    private fun rect(c: Canvas, color: Int, l: Float, t: Float, r: Float, b: Float) {
+        paint.color = color
+        c.drawRect(l, t, r, b, paint)
+    }
+    private fun polygon(c: Canvas, color: Int, vararg points: Float) {
+        val path = Path()
+        path.moveTo(points[0], points[1])
+        var i = 2
+        while (i < points.size) { path.lineTo(points[i], points[i + 1]); i += 2 }
+        path.close()
+        paint.color = color
+        c.drawPath(path, paint)
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val save = canvas.save()
+        canvas.scale(width / 1000f, height / 600f)
+        val sky = android.graphics.LinearGradient(0f, 0f, 0f, 600f,
+            intArrayOf(Color.rgb(27, 105, 207), Color.rgb(77, 157, 244), Color.rgb(36, 105, 190)),
+            null, android.graphics.Shader.TileMode.CLAMP)
+        paint.shader = sky
+        canvas.drawRect(0f, 0f, 1000f, 600f, paint)
+        paint.shader = null
+
+        // Water basin and sandy/stone bed.
+        polygon(canvas, Color.rgb(72, 143, 196), 210f,0f, 1000f,0f, 1000f,390f, 760f,350f, 650f,410f, 520f,370f, 380f,430f, 250f,350f)
+        polygon(canvas, Color.rgb(107, 91, 73), 205f,0f, 1000f,0f, 1000f,305f, 820f,315f, 720f,370f, 570f,350f, 430f,410f, 300f,345f)
+        polygon(canvas, Color.rgb(126, 111, 89), 250f,0f, 1000f,0f, 1000f,260f, 850f,282f, 735f,330f, 590f,315f, 470f,370f, 330f,310f)
+        // Far bank.
+        rect(canvas, Color.rgb(89, 55, 34), 0f,0f,235f,245f)
+        rect(canvas, Color.rgb(63, 39, 27), 195f,0f,235f,250f)
+        rect(canvas, Color.rgb(118, 74, 42), 0f,0f,220f,18f)
+        // Foreground grass terraces.
+        polygon(canvas, Color.rgb(67, 132, 28), 0f,355f, 275f,355f, 330f,420f, 475f,420f, 520f,500f, 1000f,500f, 1000f,600f, 0f,600f)
+        polygon(canvas, Color.rgb(111, 177, 42), 0f,340f, 275f,340f, 330f,405f, 470f,405f, 520f,475f, 1000f,475f, 1000f,600f, 0f,600f)
+        // Dirt block faces.
+        rect(canvas, Color.rgb(115, 70, 39), 0f,355f,285f,600f)
+        rect(canvas, Color.rgb(139, 86, 45), 0f,355f,285f,377f)
+        rect(canvas, Color.rgb(104, 61, 35), 280f,405f,475f,600f)
+        rect(canvas, Color.rgb(147, 91, 46), 280f,405f,475f,428f)
+        rect(canvas, Color.rgb(117, 69, 37), 480f,475f,1000f,600f)
+        rect(canvas, Color.rgb(153, 94, 47), 480f,475f,1000f,498f)
+        // Grass tops and block steps.
+        rect(canvas, Color.rgb(111, 181, 42), 0f,337f,275f,359f)
+        rect(canvas, Color.rgb(139, 201, 53), 0f,337f,275f,346f)
+        rect(canvas, Color.rgb(91, 155, 33), 280f,387f,475f,410f)
+        rect(canvas, Color.rgb(137, 195, 48), 280f,387f,475f,396f)
+        rect(canvas, Color.rgb(118, 185, 42), 480f,457f,1000f,480f)
+        rect(canvas, Color.rgb(148, 205, 55), 480f,457f,1000f,466f)
+        // Pixelated grass tufts and foliage.
+        val greens = intArrayOf(Color.rgb(35,91,20), Color.rgb(49,116,22), Color.rgb(76,143,28), Color.rgb(25,75,18))
+        for (i in 0..28) {
+            val x = ((i * 137 + 41) % 980).toFloat()
+            val y = if (x < 270f) 315f else if (x < 480f) 370f else 440f
+            rect(canvas, greens[i % greens.size], x, y - (i % 4) * 7f, x + 13f, y + 9f)
+            rect(canvas, greens[(i + 2) % greens.size], x + 5f, y - 13f, x + 10f, y + 2f)
+        }
+        // Subtle block highlights in water.
+        for (i in 0..16) {
+            val x = 285f + (i * 43f)
+            val y = 55f + ((i * 29) % 220)
+            rect(canvas, Color.argb(35, 220, 240, 255), x, y, x + 24f, y + 5f)
+        }
+        canvas.restoreToCount(save)
+    }
+}
