@@ -81,19 +81,18 @@ class LauncherUi(
                 setOnClickListener { action() }
             }
 
-        val menu = roundAction("☰", "Открыть меню") { }
+        val menuButton = roundAction("☰", "Открыть меню") { }
         val menuParams = android.widget.FrameLayout.LayoutParams(dp(58), dp(58), Gravity.TOP or Gravity.RIGHT)
         menuParams.setMargins(0, dp(18), dp(18), 0)
-        root.addView(menu, menuParams)
-        menu.setOnClickListener {
-            PopupMenu(activity, menu).apply {
-                menu.add("Журнал запуска").setOnMenuItemClickListener { onLogs(); true }
-                menu.add("Копировать диагностику").setOnMenuItemClickListener { onCopyDiagnostics(); true }
-                menu.add("Проверить обновления").setOnMenuItemClickListener { onUpdate(); true }
-                menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
-                menu.add("О лаунчере").setOnMenuItemClickListener { onAbout(); true }
-                show()
-            }
+        root.addView(menuButton, menuParams)
+        menuButton.setOnClickListener {
+            val popup = PopupMenu(activity, menuButton)
+            popup.menu.add("Журнал запуска").setOnMenuItemClickListener { onLogs(); true }
+            popup.menu.add("Копировать диагностику").setOnMenuItemClickListener { onCopyDiagnostics(); true }
+            popup.menu.add("Проверить обновления").setOnMenuItemClickListener { onUpdate(); true }
+            popup.menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
+            popup.menu.add("О лаунчере").setOnMenuItemClickListener { onAbout(); true }
+            popup.show()
         }
 
         val profile = roundAction("♙", "Профиль и настройки") { }
