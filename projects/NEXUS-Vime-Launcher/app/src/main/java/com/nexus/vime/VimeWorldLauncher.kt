@@ -262,13 +262,16 @@ object VimeWorldLauncher {
                         ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}VIME_PID" 2>&1 || true
                         if [ -r "/proc/${'$'}VIME_PID/status" ]; then
                             grep -E '^(State|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
-                            printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
-                            printf 'children='; for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done; echo
+                            printf 'wchan='
+                            timeout 2s cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || echo 'unavailable_or_timeout'
+                            printf 'children='
+                            for f in /proc/${'$'}VIME_PID/task/*/children; do timeout 2s cat "${'$'}f" 2>/dev/null || echo 'unavailable_or_timeout'; done
+                            echo
                         fi
                         printf 'x11_window_count='
-                        DISPLAY=:0 xwininfo -root -tree 2>/dev/null | grep -c 'child' || true
+                        timeout 3s sh -c 'DISPLAY=:0 xwininfo -root -tree 2>/dev/null | grep -c child' || echo 'unavailable_or_timeout'
                         echo 'box64_recent:'
-                        tail -n 8 /tmp/nexus-vime-box64.log 2>/dev/null || true
+                        timeout 2s tail -n 8 /tmp/nexus-vime-box64.log 2>/dev/null || echo 'unavailable_or_timeout'
                         echo NEXUS_VIME_TIMELINE_END
                         ;;
                 esac
