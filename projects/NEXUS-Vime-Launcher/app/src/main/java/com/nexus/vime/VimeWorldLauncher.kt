@@ -32,9 +32,10 @@ object VimeWorldLauncher {
             Triple("NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN", "NEXUS_VIME_MAIN_PROCESS_STATUS_END", 6),
             Triple("NEXUS_VIME_RUNTIME_STATE_BEGIN", "NEXUS_VIME_RUNTIME_STATE_END", 48),
             Triple("NEXUS_VIME_WEBKIT_LOGS_BEGIN", "NEXUS_VIME_WEBKIT_LOGS_END", 8),
-            Triple("NEXUS_VIME_BOX64_LOG_BEGIN", "NEXUS_VIME_BOX64_LOG_END", 16),
-            Triple("NEXUS_VIME_OFFICIAL_ENTRYPOINT_BEGIN", "NEXUS_VIME_OFFICIAL_ENTRYPOINT_END", 24),
-            Triple("NEXUS_VIME_GUI_PROBE_BEGIN", "NEXUS_VIME_GUI_PROBE_END", 34)
+            Triple("NEXUS_VIME_PROCESS_FORENSICS_BEGIN", "NEXUS_VIME_PROCESS_FORENSICS_END", 30),
+            Triple("NEXUS_VIME_BOX64_FAILURES_BEGIN", "NEXUS_VIME_BOX64_FAILURES_END", 18),
+            Triple("NEXUS_VIME_BOX64_LOG_BEGIN", "NEXUS_VIME_BOX64_LOG_END", 12),
+            Triple("NEXUS_VIME_OFFICIAL_ENTRYPOINT_BEGIN", "NEXUS_VIME_OFFICIAL_ENTRYPOINT_END", 18)
         )
         val selected = mutableListOf<String>()
         for ((startMarker, endMarker, limit) in sections) {
@@ -322,6 +323,229 @@ object VimeWorldLauncher {
                 fi
             done
             echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "KTDOLLAR{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "KTDOLLAR{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=KTDOLLAR{VIME_PIDS}"
+            for proc_pid in KTDOLLAR{VIME_PIDS}; do
+                [ -d "/proc/KTDOLLAR{proc_pid}" ] || { echo "proc_pid=KTDOLLAR{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "KTDOLLAR{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=KTDOLLAR{VIME_PIDS}"
+            for proc_pid in KTDOLLAR{VIME_PIDS}; do
+                [ -d "/proc/KTDOLLAR{proc_pid}" ] || { echo "proc_pid=KTDOLLAR{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=KTDOLLAR{VIME_PIDS}"
+            for proc_pid in KTDOLLAR{VIME_PIDS}; do
+                [ -d "/proc/KTDOLLAR{proc_pid}" ] || { echo "proc_pid=KTDOLLAR{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'{VIME_PIDS}"
+            for proc_pid in KTDOLLAR{VIME_PIDS}; do
+                [ -d "/proc/KTDOLLAR{proc_pid}" ] || { echo "proc_pid=KTDOLLAR{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{VIME_PIDS}"
+            for proc_pid in ${'{VIME_PIDS}; do
+                [ -d "/proc/KTDOLLAR{proc_pid}" ] || { echo "proc_pid=KTDOLLAR{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{VIME_PIDS}; do
+                [ -d "/proc/${'{proc_pid}" ] || { echo "proc_pid=KTDOLLAR{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}" ] || { echo "proc_pid=${'{proc_pid} gone"; continue; }
+                echo "--- proc_pid=KTDOLLAR{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/KTDOLLAR{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/KTDOLLAR{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/KTDOLLAR{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/KTDOLLAR{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'{proc_pid}/maps" 2>/dev/null | awk '{print KTDOLLARNF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}/maps" 2>/dev/null | awk '{print ${'NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/KTDOLLAR{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
             echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
             printf 'kernel='; uname -a
             printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
