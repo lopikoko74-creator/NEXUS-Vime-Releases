@@ -81,12 +81,22 @@ class LauncherUi(
                 setOnClickListener { action() }
             }
 
-        val menu = roundAction("☰", "Открыть меню", onLogs)
+        val menu = roundAction("☰", "Открыть меню") { }
         val menuParams = android.widget.FrameLayout.LayoutParams(dp(58), dp(58), Gravity.TOP or Gravity.RIGHT)
         menuParams.setMargins(0, dp(18), dp(18), 0)
         root.addView(menu, menuParams)
+        menu.setOnClickListener {
+            PopupMenu(activity, menu).apply {
+                menu.add("Журнал запуска").setOnMenuItemClickListener { onLogs(); true }
+                menu.add("Копировать диагностику").setOnMenuItemClickListener { onCopyDiagnostics(); true }
+                menu.add("Проверить обновления").setOnMenuItemClickListener { onUpdate(); true }
+                menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
+                menu.add("О лаунчере").setOnMenuItemClickListener { onAbout(); true }
+                show()
+            }
+        }
 
-        val profile = roundAction("●", "Профиль и настройки") { showUserMenu(profileAnchor(root)) }
+        val profile = roundAction("♙", "Профиль и настройки") { }
         val profileParams = android.widget.FrameLayout.LayoutParams(dp(58), dp(58), Gravity.TOP or Gravity.RIGHT)
         profileParams.setMargins(0, dp(18), dp(92), 0)
         root.addView(profile, profileParams)
@@ -157,8 +167,6 @@ class LauncherUi(
         detachStatusView()
         return root
     }
-
-    private fun profileAnchor(root: android.widget.FrameLayout): View = root.getChildAt(1)
 
     private fun settingsPage(): View {
         val content = column()
