@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private var playSetupRunning = false
     private var pendingPlayAfterDebSelection = false
     private val launchLogFile by lazy { java.io.File(filesDir, "nexus-launch.log") }
+    private val vimeDiagnosticsFile by lazy { java.io.File(filesDir, "nexus-vime-diagnostics.txt") }
 
     private fun recentLogText(raw: String, maxLines: Int = 24, maxChars: Int = 3200): String {
         val joined = raw.lineSequence().toList().takeLast(maxLines).joinToString("\n")
@@ -62,6 +63,21 @@ class MainActivity : Activity() {
             }
             previous?.uncaughtException(thread, error)
         }
+    }
+
+    private fun copyVimeDiagnostics() {
+        val content = if (vimeDiagnosticsFile.isFile && vimeDiagnosticsFile.length() > 0L) {
+            vimeDiagnosticsFile.readText()
+        } else {
+            "Диагностика VimeWorld ещё не создана. Нажми «Играть», дождись завершения попытки запуска и повтори копирование."
+        }
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS VimeWorld diagnostics", content))
+        Toast.makeText(
+            this,
+            if (vimeDiagnosticsFile.isFile) "Диагностика скопирована (${content.length} символов)" else "Пока нет диагностики VimeWorld",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun showLaunchLogs() {
@@ -180,7 +196,8 @@ class MainActivity : Activity() {
             onJava = { installJavaRuntime() },
             onDisplay = { openLinuxDisplay() },
             onAbout = { showAbout() },
-            onLogs = { showLaunchLogs() }
+            onLogs = { showLaunchLogs() },
+            onCopyDiagnostics = { copyVimeDiagnostics() }
         )
         status = ui.statusView
         selectedDebFile = java.io.File(filesDir, "vimeworld-selected.deb").takeIf { it.isFile && it.length() > 0L }
@@ -214,6 +231,23 @@ class MainActivity : Activity() {
                 updateOperation(name)
                 val result = action()
                 val isLaunchStage = name.contains("ЭТАП 9/9")
+                if (isLaunchStage) {
+                    val rawRuntime = VimeWorldLauncher.logs()
+                    val diagnostic = buildString {
+                        appendLine("NEXUS VIMEWORLD LIVE DIAGNOSTICS")
+                        appendLine("Timestamp: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())}")
+                        appendLine("Android: ${Build.MODEL} / ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
+                        appendLine("DEB: ${deb.name} (${deb.length()} bytes)")
+                        appendLine("Runtime output captured: ${rawRuntime.length} characters")
+                        appendLine()
+                        appendLine("--- FULL RUNTIME STREAM ---")
+                        appendLine(rawRuntime.ifBlank { "Runtime stream is empty; launch failed before Box64 start." })
+                        appendLine("--- LAUNCH RESULT ---")
+                        appendLine(result.second)
+                    }
+                    runCatching { vimeDiagnosticsFile.writeText(diagnostic.takeLast(96_000)) }
+                    appendLaunchLog("Отдельная диагностика VimeWorld сохранена: ${vimeDiagnosticsFile.length()} bytes")
+                }
                 // Keep the targeted X11/WebKit/Box64 report from stage 9 intact.
                 // Earlier provisioning stages still use short progress snippets.
                 val stageReport = if (isLaunchStage) {
