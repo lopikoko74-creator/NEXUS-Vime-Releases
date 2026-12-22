@@ -250,10 +250,3771 @@ object VimeWorldLauncher {
             # Require a sufficiently large X11 window whose _NET_WM_PID belongs
             # to VimeWorld or one of its descendants. A random WebKit probe window
             # or another stale X11 client must never mark the game as ready.
-            for attempt in ${'$'}(seq 1 90); do
-                if ! kill -0 "${'$'}VIME_PID" 2>/dev/null; then
+            for attempt in ${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}(seq 1 90); do
+                if ! kill -0 "${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID" 2>/dev/null; then
+                    echo "NEXUS_VIME_TIMELINE_PROCESS_EXITED elapsed=${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}{attempt}s pid=${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID"
                     break
                 fi
+                case "${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}attempt" in
+                    1|10|20|30|40|50|60|70|80|90)
+                        echo "NEXUS_VIME_TIMELINE_BEGIN elapsed=${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}{attempt}s pid=${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID"
+                        ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID" 2>&1 || true
+                        if [ -r "/proc/${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID/status" ]; then
+                            grep -E '^(State|Threads|VmRSS|VmSize):' "/proc/${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID/status" || true
+                            printf 'wchan='; cat "/proc/${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID/wchan" 2>/dev/null || true
+                            printf 'children='; for f in /proc/${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}VIME_PID/task/*/children; do cat "${'"${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
+                VIME_PIDS="${'$'}VIME_PID"
+                for depth in 1 2 3 4 5 6; do
+                    NEW_PIDS="${'$'}(ps -eo pid=,ppid= 2>/dev/null | awk -v parents=" ${'$'}VIME_PIDS " 'index(parents, " " ${'$'}2 " ") { print ${'$'}1 }')"
+                    [ -n "${'$'}NEW_PIDS" ] || break
+                    VIME_PIDS="${'$'}VIME_PIDS ${'$'}NEW_PIDS"
+                done
+                for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                    WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
+                    WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
+                    WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
+                    [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
+                    [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
+                    WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                    [ -n "${'$'}WINDOW_OWNER_PID" ] || continue
+                    case " ${'$'}VIME_PIDS " in
+                        *" ${'$'}WINDOW_OWNER_PID "*)
+                            WINDOW_FOUND=1
+                            WINDOW_OWNER_ID="${'$'}WINDOW_ID"
+                            echo "NEXUS_VIME_WINDOW_OWNER_OK id=${'$'}WINDOW_ID pid=${'$'}WINDOW_OWNER_PID size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT}"
+                            break
+                            ;;
+                    esac
+                done
+                [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
+                sleep 1
+            done
+            if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
+                echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
+                echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
+                echo "NEXUS_VIME_DESCENDANT_PIDS=${'$'}VIME_PIDS"
+            fi
+            echo NEXUS_VIME_X11_WINDOW_TREE_BEGIN
+            printf '%s\\n' "${'$'}WINDOW_TREE"
+            echo NEXUS_VIME_X11_WINDOW_TREE_END
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_BEGIN
+            DISPLAY=:0 xprop -root _NET_CLIENT_LIST _NET_CLIENT_LIST_STACKING _NET_ACTIVE_WINDOW 2>&1 || true
+            echo NEXUS_VIME_X11_ROOT_PROPERTIES_END
+            echo NEXUS_VIME_X11_SOCKET_CHECK_BEGIN
+            ls -la /tmp/.X11-unix 2>&1 || true
+            DISPLAY=:0 xdpyinfo 2>&1 | grep -E 'name of display|dimensions:|depth of root window' || true
+            echo NEXUS_VIME_X11_SOCKET_CHECK_END
+            echo NEXUS_VIME_PROCESS_TREE_BEGIN
+            echo '--- ps snapshot'
+            ps -efww 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64|bwrap|bubblewrap' | grep -v grep || true
+            echo '--- launcher proc snapshot'
+            echo '--- proc exe readlink bytes (0x00 would confirm a malformed /proc/self/exe target)'
+            printf 'proc_exe_hex='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tx1 || true
+            printf 'proc_exe_text='
+            readlink -n "/proc/${'$'}VIME_PID/exe" 2>&1 | od -An -tc || true
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'cmdline='; tr '\\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+                printf '\\nchildren='; cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo '--- direct child snapshots'
+            for child in $(cat "/proc/${'$'}VIME_PID/task/${'$'}VIME_PID/children" 2>/dev/null); do
+                echo "child_pid=${'$'}child"
+                if [ -r "/proc/${'$'}child/status" ]; then
+                    grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}child/status" || true
+                    printf 'child_cmdline='; tr '\\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null || true
+                    printf '\\nchild_wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                fi
+            done
+            echo NEXUS_VIME_PROCESS_TREE_END
+            echo NEXUS_VIME_PROCESS_FORENSICS_BEGIN
+            echo "launcher_pid=${'$'}{VIME_PID}"
+            echo "launcher_alive=$(kill -0 "${'$'}{VIME_PID}" 2>/dev/null && echo yes || echo no)"
+            echo "launcher_ps=$(ps -o pid=,ppid=,stat=,wchan:24=,comm= -p "${'$'}{VIME_PID}" 2>/dev/null || true)"
+            echo "descendant_pid_list=${'$'}{VIME_PIDS}"
+            for proc_pid in ${'$'}{VIME_PIDS}; do
+                [ -d "/proc/${'$'}{proc_pid}" ] || { echo "proc_pid=${'$'}{proc_pid} gone"; continue; }
+                echo "--- proc_pid=${'$'}{proc_pid}"
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}{proc_pid}/status" 2>/dev/null || true
+                printf 'exe='; readlink "/proc/${'$'}{proc_pid}/exe" 2>/dev/null || true
+                printf 'cmd='; tr '\000' ' ' < "/proc/${'$'}{proc_pid}/cmdline" 2>/dev/null | cut -c1-220
+                printf 'wchan='; cat "/proc/${'$'}{proc_pid}/wchan" 2>/dev/null || true
+                echo 'mapped_gui_libs:'
+                grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|soup|X11|EGL|GL|cairo|pango)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 16 || true
+                echo 'mapped_guest_libs:'
+                grep -E '/(libgtk|libwebkit|libjavascriptcore|libglib|libgobject|libgio|libX11)' "/proc/${'$'}{proc_pid}/maps" 2>/dev/null | head -n 12 || true
+            done
+            echo NEXUS_VIME_PROCESS_FORENSICS_END
+            echo NEXUS_VIME_BOX64_FAILURES_BEGIN
+            grep -Ei 'error|failed|fatal|abort|segmentation|relocation|not found|unsupported|warning|assert|exception|signal' /tmp/nexus-vime-box64.log 2>/dev/null | tail -n 18 || true
+            echo NEXUS_VIME_BOX64_FAILURES_END
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN
+            printf 'kernel='; uname -a
+            printf 'userns='; readlink /proc/self/ns/user 2>&1 || true
+            printf 'unprivileged_userns='; cat /proc/sys/kernel/unprivileged_userns_clone 2>&1 || true
+            printf 'max_user_namespaces='; cat /proc/sys/user/max_user_namespaces 2>&1 || true
+            printf 'bwrap='; command -v bwrap 2>&1 || true
+            bwrap --version 2>&1 || true
+            dpkg-query -W bubblewrap 2>&1 || true
+            echo NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_END
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN
+            if [ -r "/proc/${'$'}VIME_PID/status" ]; then
+                grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" || true
+                printf 'wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            fi
+            echo NEXUS_VIME_MAIN_PROCESS_STATUS_END
+            echo NEXUS_VIME_RUNTIME_STATE_BEGIN
+            echo '--- process summary'
+            ps -eo pid,ppid,stat,wchan:22,comm,args 2>&1 | grep -E 'vimeworld|WebKit|webkit|box64' | grep -v grep | head -n 18 || true
+            grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|VmSize):' "/proc/${'$'}VIME_PID/status" 2>/dev/null || true
+            printf 'exe='; readlink "/proc/${'$'}VIME_PID/exe" 2>&1 || true
+            printf 'cmdline='; tr '\000' ' ' < "/proc/${'$'}VIME_PID/cmdline" 2>/dev/null || true
+            printf '\nmain_wchan='; cat "/proc/${'$'}VIME_PID/wchan" 2>/dev/null || true
+            echo
+            echo '--- children across all launcher threads'
+            CHILDREN="$(for f in /proc/${'$'}VIME_PID/task/*/children; do cat "${'$'}f" 2>/dev/null; done | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+            printf 'children=%s\n' "${'$'}CHILDREN"
+            for child in ${'$'}CHILDREN; do
+                [ -r "/proc/${'$'}child/status" ] || continue
+                printf 'child=%s ' "${'$'}child"
+                grep -E '^(Name|State|PPid|Threads|VmRSS):' "/proc/${'$'}child/status" | tr '\n' ' '
+                printf ' wchan='; cat "/proc/${'$'}child/wchan" 2>/dev/null || true
+                printf ' cmd='; tr '\000' ' ' < "/proc/${'$'}child/cmdline" 2>/dev/null | cut -c1-180
+                echo
+            done
+            echo '--- thread wait/syscall snapshot'
+            for task in /proc/${'$'}VIME_PID/task/*; do
+                [ -d "${'$'}task" ] || continue
+                tid="${'$'}{task##*/}"
+                comm="${'$'}(cat "${'$'}task/comm" 2>/dev/null || true)"
+                state="${'$'}(awk '/^State:/{print ${'$'}2}' "${'$'}task/status" 2>/dev/null || true)"
+                wchan="${'$'}(cat "${'$'}task/wchan" 2>/dev/null || true)"
+                syscall="${'$'}(cat "${'$'}task/syscall" 2>/dev/null | cut -c1-120 || true)"
+                printf 'tid=%s comm=%s state=%s wchan=%s syscall=%s\n' "${'$'}tid" "${'$'}comm" "${'$'}state" "${'$'}wchan" "${'$'}syscall"
+            done | head -n 18
+            echo '--- loaded GUI libraries'
+            grep -E 'lib(gtk|gdk|glib|gobject|gio|webkit|javascriptcore|X11|EGL|GL|cairo|pango)' "/proc/${'$'}VIME_PID/maps" 2>/dev/null | awk '{print ${'$'}NF}' | sort -u | head -n 18 || true
+            echo '--- relevant open descriptors'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                [ -e "${'$'}fd" ] || continue
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*|/tmp/.X11-unix/*|/dev/dri/*|/dev/fb*|pipe:*)
+                        printf 'fd=%s target=%s\n' "${'$'}{fd##*/}" "${'$'}target"
+                        ;;
+                esac
+            done | head -n 24
+            echo '--- unix socket matches'
+            for fd in /proc/${'$'}VIME_PID/fd/*; do
+                target="${'$'}(readlink "${'$'}fd" 2>/dev/null || true)"
+                case "${'$'}target" in
+                    socket:*)
+                        inode="${'$'}{target#socket:[}"
+                        inode="${'$'}{inode%]}"
+                        grep -F "${'$'}inode" /proc/net/unix 2>/dev/null | cut -c1-180 || true
+                        ;;
+                esac
+            done | head -n 12
+            echo '--- environment'
+            tr '\000' '\n' < "/proc/${'$'}VIME_PID/environ" 2>/dev/null | grep -E '^(DISPLAY|GDK_BACKEND|WEBKIT|BOX64|G_MESSAGES_DEBUG|XDG_RUNTIME_DIR|GOMAXPROCS|GODEBUG)=' | cut -c1-180 | head -n 18 || true
+            echo NEXUS_VIME_RUNTIME_STATE_END
+            echo NEXUS_VIME_WEBKIT_LOGS_BEGIN
+            for log in /tmp/webkit* /tmp/WebKit* /root/.local/share/vimeworld-launcher/*.log; do
+                if [ -f "${'$'}log" ]; then echo "--- ${'$'}log"; tail -n 80 "${'$'}log"; fi
+            done
+            echo NEXUS_VIME_WEBKIT_LOGS_END
+            echo NEXUS_VIME_GTK_MODE=BOX64_EMULATED_X86_64_COHERENT_STACK
+            echo NEXUS_VIME_BOX64_LOG_BEGIN
+            tail -n 120 /tmp/nexus-vime-box64.log 2>&1 || true
+            echo NEXUS_VIME_BOX64_LOG_END
+            if [ "${'$'}WINDOW_FOUND" -eq 1 ]; then
+                echo NEXUS_VIME_WINDOW_READY
+            else
+                echo NEXUS_VIME_WINDOW_MISSING
+            fi
+            wait "${'$'}VIME_PID"
+        """.trimIndent()
+
+        val command = listOf(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", debFile.absolutePath + ":/tmp/nexus-vimeworld.deb",
+            "/bin/sh", "-lc", script
+        )
+        progress("Устанавливаю официальный пакет и запускаю VimeWorld через Box64...")
+        val process = ProcessBuilder(command).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+
+        val output = StringBuilder()
+        val launchReady = CountDownLatch(1)
+        val windowReady = CountDownLatch(1)
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(output) {
+                            output.appendLine(line)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
+                            lastOutput = output.toString()
+                        }
+                        if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
+                        if (line.contains("NEXUS_VIME_WINDOW_READY") ||
+                            line.contains("NEXUS_VIME_WINDOW_MISSING")) windowReady.countDown()
+                        if (ShortLog.isImportant(line) ||
+                            line.contains("NEXUS_VIME_WINDOW_") ||
+                            line.contains("NEXUS_VIME_X11_WINDOW_TREE")) {
+                            progress(ShortLog.compact(line, 1, 220))
+                        }
+                    }
+                }
+            } catch (e: InterruptedIOException) {
+                // A cancelled Activity may close the process stream while this
+                // daemon reader is blocked. This is shutdown, not a fatal crash.
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_INTERRUPTED: " + (e.message ?: "stream closed"))
+                    lastOutput = output.toString()
+                }
+                Thread.currentThread().interrupt()
+            } catch (e: IOException) {
+                synchronized(output) {
+                    output.appendLine("NEXUS_LOG_READER_IO_ERROR: " + (e.message ?: e.javaClass.simpleName))
+                    lastOutput = output.toString()
+                }
+            } finally {
+                launchReady.countDown()
+            }
+        }.apply { isDaemon = true; name = "nexus-vimeworld-launch-log"; start() }
+
+        if (!launchReady.await(20, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Установка зависимостей VimeWorld превысила 20 минут.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val prelaunchLog = synchronized(output) { output.toString() }
+        if (!prelaunchLog.contains("NEXUS_VIME_LAUNCH_BEGIN")) {
+            reader.join(1500)
+            error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
+        }
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
+                diagnosticSummary(synchronized(output) { output.toString() }))
+        }
+        val windowLog = synchronized(output) { output.toString() }
+        if (!windowLog.contains("NEXUS_VIME_WINDOW_READY")) {
+            process.destroyForcibly()
+            reader.join(1500)
+            error("Процесс VimeWorld работает, но окно X11 не создано.\\n" + diagnosticSummary(windowLog))
+        }
+        if (process.waitFor(15, TimeUnit.SECONDS) || !process.isAlive) {
+            reader.join(1500)
+            val earlyLog = synchronized(output) { output.toString() }
+            error("VimeWorld закрылся после создания окна. Код: " +
+                process.exitValue() + ".\\n" + diagnosticSummary(earlyLog))
+        }
+
+        gameProcess = process
+        val log = synchronized(output) { output.toString() }
+        Result(true, buildString {
+            appendLine("Окно VimeWorld обнаружено в X11.")
+            appendLine("Запуск: Box64 -> /root/.local/share/vimeworld-launcher/vimeworld-launcher")
+            appendLine("Дисплей: Xvfb :0 / VNC 127.0.0.1:5900")
+            appendLine("Проверка содержимого окна и игрового кадра ещё требуется.")
+            appendLine()
+            append(ShortLog.compact(log, 36, 4500))
+        })
+    }.getOrElse {
+        Result(false, "Ошибка запуска VimeWorld: " + (it.message ?: it.javaClass.simpleName) +
+            "\n" + diagnosticSummary(lastOutput))
+    }
+
+    fun isRunning(): Boolean = gameProcess?.isAlive == true
+
+    fun stop() {
+        gameProcess?.destroy()
+        gameProcess = null
+    }
+
+    fun logs(): String = lastOutput
+}
+
+}f" 2>/dev/null; done; echo
+                        fi
+                        printf 'x11_window_count='
+                        DISPLAY=:0 xwininfo -root -tree 2>/dev/null | grep -c 'child' || true
+                        echo 'box64_recent:'
+                        tail -n 8 /tmp/nexus-vime-box64.log 2>/dev/null || true
+                        echo NEXUS_VIME_TIMELINE_END
+                        ;;
+                esac
                 WINDOW_TREE="${'$'}(DISPLAY=:0 xwininfo -root -tree -all 2>&1 || true)"
                 VIME_PIDS="${'$'}VIME_PID"
                 for depth in 1 2 3 4 5 6; do
