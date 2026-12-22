@@ -456,7 +456,7 @@ object VimeWorldLauncher {
                     lines.forEach { line ->
                         synchronized(output) {
                             output.appendLine(line)
-                            if (output.length > 48_000) output.delete(0, output.length - 36_000)
+                            if (output.length > 96_000) output.delete(0, output.length - 72_000)
                             lastOutput = output.toString()
                         }
                         if (line.contains("NEXUS_VIME_LAUNCH_BEGIN")) launchReady.countDown()
@@ -498,10 +498,10 @@ object VimeWorldLauncher {
             reader.join(1500)
             error("Не удалось подготовить официальный пакет VimeWorld.\\n" + ShortLog.compact(prelaunchLog, 24, 3_200))
         }
-        if (!windowReady.await(100, TimeUnit.SECONDS)) {
+        if (!windowReady.await(180, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             reader.join(1500)
-            error("VimeWorld не создал окно X11 за 100 секунд.\\n" +
+            error("VimeWorld не создал окно X11 за 180 секунд.\\n" +
                 diagnosticSummary(synchronized(output) { output.toString() }))
         }
         val windowLog = synchronized(output) { output.toString() }
