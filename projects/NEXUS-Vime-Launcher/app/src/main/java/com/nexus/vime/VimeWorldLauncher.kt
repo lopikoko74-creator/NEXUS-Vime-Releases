@@ -200,37 +200,7 @@ object VimeWorldLauncher {
                 if [ -n "${'$'}DPKG_AUDIT" ]; then echo "${'$'}DPKG_AUDIT"; exit 42; fi
             fi
             echo NEXUS_VIME_AMD64_GTK_WEBKIT_READY
-            echo NEXUS_VIME_DEB_AUDIT_BEGIN
-            echo '--- package control metadata'
-            for field in Package Version Architecture Maintainer Depends Pre-Depends Recommends Suggests Conflicts Provides; do
-                printf '%s=' "$field"
-                timeout 3s dpkg-deb -f /tmp/nexus-vimeworld.deb "$field" 2>/dev/null | tr '\n' ' ' || echo unavailable
-                echo
-            done
-            echo '--- package payload paths (first 100)'
-            timeout 5s dpkg-deb -c /tmp/nexus-vimeworld.deb 2>&1 | sed -n '1,100p' || true
-            echo '--- installed package file list'
-            timeout 5s dpkg-query -L vimeworld-launcher 2>&1 | sed -n '1,100p' || true
-            echo '--- desktop launch metadata'
-            grep -R -H -E '^(Exec|TryExec|Path|Terminal|DBusActivatable)=' /usr/share/applications /usr/local/share/applications 2>/dev/null | grep -i vime | head -n 30 || true
-            echo '--- maintainer scripts'
-            mkdir -p /tmp/nexus-vime-deb-control
-            timeout 5s dpkg-deb -e /tmp/nexus-vimeworld.deb /tmp/nexus-vime-deb-control 2>&1 || true
-            for f in /tmp/nexus-vime-deb-control/preinst /tmp/nexus-vime-deb-control/postinst /tmp/nexus-vime-deb-control/prerm /tmp/nexus-vime-deb-control/postrm; do
-                if [ -f "$f" ]; then echo "--- $f"; sed -n '1,100p' "$f"; fi
-            done
-            echo '--- executable and ELF dynamic dependencies'
-            for elf in /usr/lib/vimeworld/vimeworld-launcher "$APP_BIN"; do
-                [ -f "$elf" ] || continue
-                echo "ELF=$elf"
-                timeout 3s file "$elf" 2>&1 || true
-                timeout 3s readelf -h "$elf" 2>&1 | grep -E 'Class:|Data:|Machine:|Type:' || true
-                timeout 3s readelf -d "$elf" 2>&1 | grep -E 'NEEDED|RPATH|RUNPATH|SONAME' | head -n 100 || true
-                echo '--- required GLIBC symbol versions'
-                timeout 3s readelf --version-info "$elf" 2>/dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 12 || true
-            done
-            echo '--- installed direct dependency status'
-            dpkg-query -W -f='${'            sh /tmp/nexus-vime-gui-probe.sh
+            sh /tmp/nexus-vime-gui-probe.sh
             echo NEXUS_VIME_AUDIO_X86_64_OK
             dpkg -s vimeworld-launcher | grep '^Status:'
             dpkg -s vimeworld-launcher | grep '^Status:'
@@ -263,6 +233,38 @@ object VimeWorldLauncher {
             echo "NEXUS_VIME_WORKDIR=${'$'}PWD"
             sha256sum "${'$'}SOURCE_BIN" "${'$'}APP_BIN" 2>/dev/null || true
             readelf -h "${'$'}APP_BIN" | grep -E 'Class:|Machine:' || true
+            echo NEXUS_VIME_DEB_AUDIT_BEGIN
+            echo '--- package control metadata'
+            for field in Package Version Architecture Maintainer Depends Pre-Depends Recommends Suggests Conflicts Provides; do
+                printf '%s=' "${'$'}field"
+                timeout 3s dpkg-deb -f /tmp/nexus-vimeworld.deb "${'$'}field" 2>/dev/null | tr '\n' ' ' || echo unavailable
+                echo
+            done
+            echo '--- package payload paths (first 100)'
+            timeout 5s dpkg-deb -c /tmp/nexus-vimeworld.deb 2>&1 | sed -n '1,100p' || true
+            echo '--- installed package file list'
+            timeout 5s dpkg-query -L vimeworld-launcher 2>&1 | sed -n '1,100p' || true
+            echo '--- desktop launch metadata'
+            grep -R -H -E '^(Exec|TryExec|Path|Terminal|DBusActivatable)=' /usr/share/applications /usr/local/share/applications 2>/dev/null | grep -i vime | head -n 30 || true
+            echo '--- maintainer scripts'
+            mkdir -p /tmp/nexus-vime-deb-control
+            timeout 5s dpkg-deb -e /tmp/nexus-vimeworld.deb /tmp/nexus-vime-deb-control 2>&1 || true
+            for f in /tmp/nexus-vime-deb-control/preinst /tmp/nexus-vime-deb-control/postinst /tmp/nexus-vime-deb-control/prerm /tmp/nexus-vime-deb-control/postrm; do
+                if [ -f "${'$'}f" ]; then echo "--- ${'$'}f"; sed -n '1,100p' "${'$'}f"; fi
+            done
+            echo '--- executable and ELF dynamic dependencies'
+            for elf in /usr/lib/vimeworld/vimeworld-launcher "${'$'}APP_BIN"; do
+                [ -f "${'$'}elf" ] || continue
+                echo "ELF=${'$'}elf"
+                timeout 3s file "${'$'}elf" 2>&1 || true
+                timeout 3s readelf -h "${'$'}elf" 2>&1 | grep -E 'Class:|Data:|Machine:|Type:' || true
+                timeout 3s readelf -d "${'$'}elf" 2>&1 | grep -E 'NEEDED|RPATH|RUNPATH|SONAME' | head -n 100 || true
+                echo '--- required GLIBC symbol versions'
+                timeout 3s readelf --version-info "${'$'}elf" 2>/dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 12 || true
+            done
+            echo '--- installed dependency package status'
+            dpkg-query -W -f='${'$'}{binary:Package}\t${'$'}{Version}\t${'$'}{Status}\n' 2>/dev/null | grep -E '^(vimeworld-launcher|libgtk-3-0:amd64|libwebkit2gtk-4.1-0:amd64|libasound2:amd64|libgl1-mesa-dri:amd64|libglib2.0-0:amd64|libx11-6:amd64|libxcb1:amd64)' || true
+            echo NEXUS_VIME_DEB_AUDIT_END
 # The WebKit probe runs before the game and may leave helper processes.
             # Stop them before launching VimeWorld so its own WebKit children survive.
             pkill -x WebKitWebDriver 2>/dev/null || true
