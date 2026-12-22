@@ -27,7 +27,8 @@ class LauncherUi(
     private val onJava: () -> Unit,
     private val onDisplay: () -> Unit,
     private val onAbout: () -> Unit,
-    private val onLogs: () -> Unit
+    private val onLogs: () -> Unit,
+    private val onCopyDiagnostics: () -> Unit
 ) {
     private val bg = Color.rgb(9, 13, 21)
     private val panel = Color.rgb(19, 27, 40)
@@ -304,6 +305,7 @@ class LauncherUi(
         settingRow(content, "Тест PRoot на Android", "Проверить ARM64 PRoot и запуск команд", "✓", onProotTest)
         settingRow(content, "Готовность x86_64", "Оценить доступные ресурсы и ABI устройства", "◉", onReadiness)
         settingRow(content, "Журнал запуска", "Посмотреть и скопировать сохранённый отчёт", "≡", onLogs)
+        settingRow(content, "Копировать диагностику VimeWorld", "Скопировать полный отчёт последнего запуска", "⇧", onCopyDiagnostics)
 
         content.addView(space(14))
         content.addView(space(12))
