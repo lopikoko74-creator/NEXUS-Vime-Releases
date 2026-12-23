@@ -41,6 +41,8 @@ object LinuxDisplayProvisioner {
             export DEBIAN_FRONTEND=noninteractive
             export TMPDIR=/tmp
             export HOME=/root
+            # Android does not provide an X11 DISPLAY; bind every Linux GUI child to our Xvfb server.
+            export DISPLAY=:0
             mkdir -p /tmp /var/tmp
             chmod 1777 /tmp /var/tmp || true
             if ! command -v Xvfb >/dev/null 2>&1 || ! command -v x11vnc >/dev/null 2>&1 || ! command -v xwininfo >/dev/null 2>&1 || ! command -v openbox >/dev/null 2>&1; then
@@ -88,7 +90,7 @@ object LinuxDisplayProvisioner {
             mkdir -p /tmp/.X11-unix
             chmod 1777 /tmp/.X11-unix || true
             : > /tmp/nexus-xvfb.log
-            echo NEXUS_DISPLAY_SCRIPT_REV=2026-12-21-r6
+            echo NEXUS_DISPLAY_SCRIPT_REV=2026-12-23-r7
             echo NEXUS_XVFB_START
             Xvfb :0 -screen 0 ${displayWidth}x${displayHeight}x24 -ac -nolisten tcp -extension MIT-SHM +render -noreset >/tmp/nexus-xvfb.log 2>&1 &
             XVFB_PID=$!
@@ -108,7 +110,7 @@ object LinuxDisplayProvisioner {
             # Xvfb is only an X server. Start a lightweight EWMH window manager
             # before GTK so top-level windows can negotiate normal geometry.
             echo NEXUS_OPENBOX_START
-            openbox --sm-disable >/tmp/nexus-openbox.log 2>&1 &
+            DISPLAY=:0 openbox --sm-disable >/tmp/nexus-openbox.log 2>&1 &
             OPENBOX_PID=$!
             OPENBOX_READY=0
             for attempt in $(seq 1 10); do
