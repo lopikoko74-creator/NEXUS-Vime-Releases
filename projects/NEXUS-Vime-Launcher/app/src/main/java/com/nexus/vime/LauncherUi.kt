@@ -197,7 +197,7 @@ class LauncherUi(
         settingRow(content, "Тест PRoot на Android", "Проверить ARM64 PRoot и запуск команд", "✓", onProotTest)
         settingRow(content, "Готовность x86_64", "Оценить доступные ресурсы и ABI устройства", "◉", onReadiness)
         settingRow(content, "Журнал запуска", "Посмотреть и скопировать сохранённый отчёт", "≡", onLogs)
-        settingRow(content, "Копировать диагностику VimeWorld", "Скопировать полный отчёт последнего запуска", "⇧", onCopyDiagnostics)
+        settingRow(content, "Собрать диагностику VimeWorld", "Скопировать короткий технический отчёт с ключевыми причинами сбоя", "⇧", onCopyDiagnostics)
 
         content.addView(space(14))
         content.addView(space(12))
