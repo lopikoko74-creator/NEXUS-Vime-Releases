@@ -52,7 +52,7 @@ class MainActivity : Activity() {
             used += bytes
             end += Character.charCount(cp)
         }
-        return text.substring(0, end).trimEnd() + "\\n[REPORT TRIMMED TO 8 KB]"
+        return text.substring(0, end).trimEnd() + "\n[REPORT TRIMMED TO 8 KB]"
     }
 
     @Synchronized private fun appendLaunchLog(message: String) {
