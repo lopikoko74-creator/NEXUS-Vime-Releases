@@ -31,7 +31,7 @@ class MainActivity : Activity() {
     private var playSetupRunning = false
     private var pendingPlayAfterDebSelection = false
     private val launchLogFile by lazy { java.io.File(filesDir, "nexus-launch.log") }
-    private val vimeDiagnosticsFile by lazy { java.io.File(filesDir, "nexus-vime-diagnostics.txt") }
+    private val vimeDiagnosticsFile by lazy { java.io.File(filesDir, "nexus-vime-diagnostics.txt") }\n    private val diagnosticSnapshotFile by lazy { java.io.File(filesDir, "nexus-diagnostic.txt") }
 
     private fun recentLogText(raw: String, maxLines: Int = 24, maxChars: Int = 3200): String {
         val joined = raw.lineSequence().toList().takeLast(maxLines).joinToString("\n")
@@ -66,20 +66,80 @@ class MainActivity : Activity() {
     }
 
     private fun copyVimeDiagnostics() {
-        val content = if (vimeDiagnosticsFile.isFile && vimeDiagnosticsFile.length() > 0L) {
-            vimeDiagnosticsFile.readText()
-        } else {
-            "Диагностика VimeWorld ещё не создана. Нажми «Играть», дождись завершения попытки запуска и повтори копирование."
+        val raw = if (vimeDiagnosticsFile.isFile) runCatching { vimeDiagnosticsFile.readText() }.getOrDefault("") else ""
+        val runtime = VimeWorldLauncher.logs()
+        val source = listOf(raw, runtime).filter { it.isNotBlank() }.joinToString("\n\n")
+        val lines = source.lineSequence().toList()
+        val markers = listOf(
+            "NEXUS_VIME_X11_WINDOW_TREE_BEGIN" to 10,
+            "NEXUS_VIME_PROCESS_TREE_BEGIN" to 32,
+            "NEXUS_VIME_TIMELINE_BEGIN" to 55,
+            "NEXUS_VIME_WEBKIT_SANDBOX_DIAGNOSTICS_BEGIN" to 12,
+            "NEXUS_VIME_MAIN_PROCESS_STATUS_BEGIN" to 10,
+            "NEXUS_VIME_RUNTIME_STATE_BEGIN" to 42,
+            "NEXUS_VIME_WEBKIT_LOGS_BEGIN" to 12,
+            "NEXUS_VIME_PROCESS_FORENSICS_BEGIN" to 28,
+            "NEXUS_VIME_BOX64_FAILURES_BEGIN" to 22,
+            "NEXUS_VIME_BOX64_LOG_BEGIN" to 18,
+            "NEXUS_VIME_OFFICIAL_ENTRYPOINT_BEGIN" to 20
+        )
+        val selected = linkedSetOf<String>()
+        for ((marker, limit) in markers) {
+            val start = lines.indexOfLast { marker in it }
+            if (start < 0) continue
+            val endMarker = marker.replace("_BEGIN", "_END")
+            val end = (start + 1 until lines.size).firstOrNull { endMarker in lines[it] } ?: continue
+            lines.subList(start, (end + 1).coerceAtMost(start + limit + 2)).forEach { selected.add(it.take(280)) }
         }
-        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS VimeWorld diagnostics", content))
-        Toast.makeText(
-            this,
-            if (vimeDiagnosticsFile.isFile) "Диагностика скопирована (${content.length} символов)" else "Пока нет диагностики VimeWorld",
-            Toast.LENGTH_LONG
-        ).show()
-    }
+        lines.filter { line ->
+            line.startsWith("NEXUS_") || listOf(
+                "window_missing", "window_ready", "entry=", "gtk_mode=",
+                "error", "failed", "fatal", "exception", "signal", "abort",
+                "exit code", "not found", "permission denied", "connection refused"
+            ).any { it in line.lowercase(Locale.ROOT) }
+        }.takeLast(70).forEach { selected.add(it.take(280)) }
 
+        val memory = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        memory.getMemoryInfo(mi)
+        val deb = selectedDebFile?.takeIf { it.isFile }
+        val digest = deb?.let { file ->
+            runCatching {
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) { val n = input.read(buffer); if (n <= 0) break; md.update(buffer, 0, n) }
+                }
+                md.digest().joinToString("") { "%02x".format(it) }
+            }.getOrDefault("не удалось вычислить")
+        } ?: "DEB не выбран"
+        val launchTail = if (launchLogFile.isFile) runCatching { launchLogFile.readLines().takeLast(18) }.getOrDefault(emptyList()) else emptyList()
+        val report = buildString {
+            appendLine("NEXUS VIME · TARGETED DIAGNOSTIC")
+            appendLine("Time: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())}")
+            appendLine("Launcher: ${BuildConfig.VERSION_NAME}")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE}; API ${Build.VERSION.SDK_INT}")
+            appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+            appendLine("RAM: ${mi.availMem / 1048576} MB free / ${mi.totalMem / 1048576} MB total")
+            appendLine("DEB: ${deb?.name ?: "none"}; bytes=${deb?.length() ?: 0}; sha256=$digest")
+            appendLine("Debian installed: ${runCatching { DebianRootfsProvisioner.installed(this@MainActivity) }.getOrDefault(false)}")
+            appendLine()
+            appendLine("=== LAUNCHER LAST EVENTS ===")
+            launchTail.forEach { appendLine(it.take(260)) }
+            appendLine()
+            appendLine("=== TARGETED LINUX / X11 / WEBKIT / BOX64 EVIDENCE ===")
+            if (selected.isEmpty()) {
+                appendLine("No runtime evidence found. Press PLAY once, wait for the failure or window, then press this button again.")
+                appendLine("Saved diagnostic exists: ${vimeDiagnosticsFile.isFile}; bytes=${vimeDiagnosticsFile.length()}")
+            } else selected.forEach { appendLine(it) }
+            appendLine()
+            appendLine("=== END ===")
+        }.take(14_000)
+        runCatching { diagnosticSnapshotFile.writeText(report) }
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS Vime targeted diagnostic", report))
+        Toast.makeText(this, "Диагностика скопирована: ${report.length} символов", Toast.LENGTH_LONG).show()
+    }
     private fun showLaunchLogs() {
         val content = if (launchLogFile.isFile) recentLogText(launchLogFile.readText(), 28, 3600) else "Журнал пока пуст. Нажми «Играть», чтобы записать этапы запуска."
         val view = TextView(this).apply {
