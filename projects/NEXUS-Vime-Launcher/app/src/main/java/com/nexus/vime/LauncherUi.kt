@@ -88,7 +88,6 @@ class LauncherUi(
         menuButton.setOnClickListener {
             val popup = PopupMenu(activity, menuButton)
             popup.menu.add("Журнал запуска").setOnMenuItemClickListener { onLogs(); true }
-            popup.menu.add("Копировать диагностику").setOnMenuItemClickListener { onCopyDiagnostics(); true }
             popup.menu.add("Проверить обновления").setOnMenuItemClickListener { onUpdate(); true }
             popup.menu.add("Настройки").setOnMenuItemClickListener { showSettings(); true }
             popup.menu.add("О лаунчере").setOnMenuItemClickListener { onAbout(); true }
