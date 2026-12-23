@@ -333,17 +333,17 @@ object VimeWorldLauncher {
                 # ps outside the guest reports host PIDs. Accept only a NEW,
                 # sufficiently large X11 window created after the clean baseline.
                 if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
-                    for WINDOW_ID in ${'$'}(printf '%s\\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
+                    for WINDOW_ID in ${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk '/^[[:space:]]*0x[0-9a-fA-F]+/ {print ${'$'}1}'); do
                         case " ${'$'}BASELINE_WINDOW_IDS " in *" ${'$'}WINDOW_ID "*) continue ;; esac
-                        WINDOW_LINE="${'$'}(printf '%s\\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
-                        WINDOW_GEOMETRY="${'$'}(printf '%s\\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\\1/p')"
+                        WINDOW_LINE="${'$'}(printf '%s\n' "${'$'}WINDOW_TREE" | awk -v id="${'$'}WINDOW_ID" '${'$'}1 == id {print; exit}')"
+                        WINDOW_GEOMETRY="${'$'}(printf '%s\n' "${'$'}WINDOW_LINE" | sed -nE 's/.* ([0-9]+x[0-9]+[+-].*)${'$'}/\1/p')"
                         [ -n "${'$'}WINDOW_GEOMETRY" ] || continue
                         WINDOW_WIDTH="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 1)"
                         WINDOW_HEIGHT="${'$'}(printf '%s' "${'$'}WINDOW_GEOMETRY" | cut -d x -f 2 | sed 's/[+-].*//')"
                         [ "${'$'}WINDOW_WIDTH" -ge 300 ] 2>/dev/null || continue
                         [ "${'$'}WINDOW_HEIGHT" -ge 200 ] 2>/dev/null || continue
-                        WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\\1/p')"
-                        WINDOW_TITLE="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_NAME WM_NAME WM_CLASS 2>/dev/null | tr '\\n' ';' | cut -c1-240)"
+                        WINDOW_OWNER_PID="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_PID 2>/dev/null | sed -nE 's/.* = ([0-9]+)${'$'}/\1/p')"
+                        WINDOW_TITLE="${'$'}(DISPLAY=:0 xprop -id "${'$'}WINDOW_ID" _NET_WM_NAME WM_NAME WM_CLASS 2>/dev/null | tr '\n' ';' | cut -c1-240)"
                         WINDOW_FOUND=1
                         WINDOW_OWNER_ID="${'$'}WINDOW_ID"
                         echo "NEXUS_VIME_WINDOW_NEW_TOPLEVEL_OK id=${'$'}WINDOW_ID pid=${'$'}{WINDOW_OWNER_PID:-unknown} size=${'$'}{WINDOW_WIDTH}x${'$'}{WINDOW_HEIGHT} metadata=${'$'}WINDOW_TITLE"
