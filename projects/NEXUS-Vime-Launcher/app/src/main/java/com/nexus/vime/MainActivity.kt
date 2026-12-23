@@ -17,6 +17,8 @@ import android.widget.FrameLayout
 import android.view.View
 import android.widget.*
 import android.view.Gravity
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -199,6 +201,33 @@ class MainActivity : Activity() {
             .setPositiveButton("ЗАКРЫТЬ", null).show()
     }
 
+    /** Hide Android status/navigation bars; a deliberate edge swipe reveals them temporarily. */
+    private fun applyImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun showOperation(message: String) {
@@ -279,6 +308,7 @@ class MainActivity : Activity() {
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.statusBarColor = Color.rgb(9, 13, 21)
         window.navigationBarColor = Color.rgb(9, 13, 21)
+        applyImmersiveMode()
 
         val ui = LauncherUi(
             activity = this,
