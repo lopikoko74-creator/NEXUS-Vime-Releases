@@ -43,7 +43,7 @@ object LinuxDisplayProvisioner {
             export HOME=/root
             mkdir -p /tmp /var/tmp
             chmod 1777 /tmp /var/tmp || true
-            if ! command -v Xvfb >/dev/null 2>&1 || ! command -v x11vnc >/dev/null 2>&1 || ! command -v xwininfo >/dev/null 2>&1; then
+            if ! command -v Xvfb >/dev/null 2>&1 || ! command -v x11vnc >/dev/null 2>&1 || ! command -v xwininfo >/dev/null 2>&1 || ! command -v openbox >/dev/null 2>&1; then
                 echo NEXUS_DISPLAY_PACKAGES_INSTALL
                 apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=4 update
                 # A previous Java -version check can pass while java.security is
@@ -75,13 +75,14 @@ object LinuxDisplayProvisioner {
                     echo NEXUS_DISPLAY_JAVA_SECURITY_OK
                 fi
                 apt-get -o Dpkg::Options::=--force-unsafe-io -o Dpkg::Options::=--no-triggers install -y --no-install-recommends \
-                    xvfb x11vnc x11-utils xterm dbus-x11 fonts-dejavu-core
+                    xvfb x11vnc x11-utils xterm dbus-x11 fonts-dejavu-core openbox
             fi
             command -v Xvfb
             command -v x11vnc
             command -v xwininfo
             # Clean up display processes left behind if Android previously stopped PRoot.
             pkill -x x11vnc 2>/dev/null || true
+            pkill -x openbox 2>/dev/null || true
             pkill -x Xvfb 2>/dev/null || true
             rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid /tmp/.X0-lock /tmp/.X11-unix/X0
             mkdir -p /tmp/.X11-unix
@@ -104,15 +105,466 @@ object LinuxDisplayProvisioner {
                 ls -la /tmp/.X11-unix /tmp/.X0-lock 2>&1 || true
                 exit 32
             fi
-            # Keep the display empty until the real VimeWorld window is created.
+            # Xvfb is only an X server, not a desktop. Start a lightweight EWMH
+            # window manager so GTK can negotiate real top-level window geometry.
+            echo NEXUS_OPENBOX_START
+            openbox --sm-disable >/tmp/nexus-openbox.log 2>&1 &
+            OPENBOX_PID=$!
+            OPENBOX_READY=0
+            for attempt in $(seq 1 10); do
+                if ! kill -0 "$OPENBOX_PID" 2>/dev/null; then break; fi
+                if DISPLAY=:0 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+                    OPENBOX_READY=1
+                    break
+                fi
+                sleep 1
+            done
+            if [ "$OPENBOX_READY" -ne 1 ]; then
+                echo NEXUS_OPENBOX_FAILED
+                tail -n 20 /tmp/nexus-openbox.log 2>/dev/null || true
+                exit 33
+            fi
+            echo NEXUS_OPENBOX_READY
             echo NEXUS_XVFB_READY
             echo NEXUS_VNC_START
             x11vnc -display :0 -forever -shared -nopw -rfbport 5900 -listen 127.0.0.1 -noipv6 -noshm -noxdamage -repeat &
             VNC_PID=$!
             echo "${'$'}VNC_PID" > /tmp/nexus-x11vnc.pid
             cleanup() {
-                kill "${'$'}VNC_PID" "${'$'}XVFB_PID" 2>/dev/null || true
-                wait "${'$'}VNC_PID" "${'$'}XVFB_PID" 2>/dev/null || true
+                kill "${'
+                rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
+            }
+            trap cleanup EXIT INT TERM
+            wait "${'$'}VNC_PID"
+        """.trimIndent()
+
+        progress("Запускаю Linux-графику: устанавливаю Xvfb и VNC...")
+        val process = ProcessBuilder(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "/bin/sh", "-lc", script
+        ).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+        server = process
+        val log = StringBuilder()
+        serverLog = ""
+        Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(log) {
+                            log.appendLine(line)
+                            if (log.length > 20000) log.delete(0, log.length - 15000)
+                            serverLog = log.toString()
+                        }
+                        runCatching { progress(line.take(160)) }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Destroying the child process closes its pipe. This is expected during
+                // startup failure/stop and must never crash the Android application.
+            } catch (_: IllegalStateException) {
+                // The log collector may finish while the UI owner is shutting down.
+            }
+        }.apply { isDaemon = true; name = "nexus-linux-display-log"; start() }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+        var connected = false
+        while (System.nanoTime() < deadline && process.isAlive) {
+            if (portOpen()) { connected = true; break }
+            Thread.sleep(500)
+        }
+        if (!connected) {
+            val report = "Linux display не поднялся. PRoot exit: " +
+                (if (process.isAlive) "процесс работает, порт не открылся" else process.exitValue()) +
+                "\n\n" + serverLog
+            process.destroy()
+            server = null
+            error(report)
+        }
+        Result(true, "Xvfb: ${displayWidth}x${displayHeight}x24 запущен\nРежим: ${if (compactDisplay) "компактный для устройств с 4–5 ГБ RAM" else "стандартный"}\nx11vnc: 127.0.0.1:5900\nЭкран: пустой, ожидает окно VimeWorld\n" + serverLog)
+    }.getOrElse { Result(false, "Ошибка Linux display: " + (it.message ?: it.javaClass.simpleName)) }
+
+    fun isReady(): Boolean = (server?.isAlive == true) && portOpen()
+
+    private fun portOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 250); true }
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun stop() {
+        server?.destroy()
+        server = null
+    }
+}
+
+}VNC_PID" "${'
+                rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
+            }
+            trap cleanup EXIT INT TERM
+            wait "${'$'}VNC_PID"
+        """.trimIndent()
+
+        progress("Запускаю Linux-графику: устанавливаю Xvfb и VNC...")
+        val process = ProcessBuilder(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "/bin/sh", "-lc", script
+        ).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+        server = process
+        val log = StringBuilder()
+        serverLog = ""
+        Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(log) {
+                            log.appendLine(line)
+                            if (log.length > 20000) log.delete(0, log.length - 15000)
+                            serverLog = log.toString()
+                        }
+                        runCatching { progress(line.take(160)) }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Destroying the child process closes its pipe. This is expected during
+                // startup failure/stop and must never crash the Android application.
+            } catch (_: IllegalStateException) {
+                // The log collector may finish while the UI owner is shutting down.
+            }
+        }.apply { isDaemon = true; name = "nexus-linux-display-log"; start() }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+        var connected = false
+        while (System.nanoTime() < deadline && process.isAlive) {
+            if (portOpen()) { connected = true; break }
+            Thread.sleep(500)
+        }
+        if (!connected) {
+            val report = "Linux display не поднялся. PRoot exit: " +
+                (if (process.isAlive) "процесс работает, порт не открылся" else process.exitValue()) +
+                "\n\n" + serverLog
+            process.destroy()
+            server = null
+            error(report)
+        }
+        Result(true, "Xvfb: ${displayWidth}x${displayHeight}x24 запущен\nРежим: ${if (compactDisplay) "компактный для устройств с 4–5 ГБ RAM" else "стандартный"}\nx11vnc: 127.0.0.1:5900\nЭкран: пустой, ожидает окно VimeWorld\n" + serverLog)
+    }.getOrElse { Result(false, "Ошибка Linux display: " + (it.message ?: it.javaClass.simpleName)) }
+
+    fun isReady(): Boolean = (server?.isAlive == true) && portOpen()
+
+    private fun portOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 250); true }
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun stop() {
+        server?.destroy()
+        server = null
+    }
+}
+
+}OPENBOX_PID" "${'
+                rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
+            }
+            trap cleanup EXIT INT TERM
+            wait "${'$'}VNC_PID"
+        """.trimIndent()
+
+        progress("Запускаю Linux-графику: устанавливаю Xvfb и VNC...")
+        val process = ProcessBuilder(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "/bin/sh", "-lc", script
+        ).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+        server = process
+        val log = StringBuilder()
+        serverLog = ""
+        Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(log) {
+                            log.appendLine(line)
+                            if (log.length > 20000) log.delete(0, log.length - 15000)
+                            serverLog = log.toString()
+                        }
+                        runCatching { progress(line.take(160)) }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Destroying the child process closes its pipe. This is expected during
+                // startup failure/stop and must never crash the Android application.
+            } catch (_: IllegalStateException) {
+                // The log collector may finish while the UI owner is shutting down.
+            }
+        }.apply { isDaemon = true; name = "nexus-linux-display-log"; start() }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+        var connected = false
+        while (System.nanoTime() < deadline && process.isAlive) {
+            if (portOpen()) { connected = true; break }
+            Thread.sleep(500)
+        }
+        if (!connected) {
+            val report = "Linux display не поднялся. PRoot exit: " +
+                (if (process.isAlive) "процесс работает, порт не открылся" else process.exitValue()) +
+                "\n\n" + serverLog
+            process.destroy()
+            server = null
+            error(report)
+        }
+        Result(true, "Xvfb: ${displayWidth}x${displayHeight}x24 запущен\nРежим: ${if (compactDisplay) "компактный для устройств с 4–5 ГБ RAM" else "стандартный"}\nx11vnc: 127.0.0.1:5900\nЭкран: пустой, ожидает окно VimeWorld\n" + serverLog)
+    }.getOrElse { Result(false, "Ошибка Linux display: " + (it.message ?: it.javaClass.simpleName)) }
+
+    fun isReady(): Boolean = (server?.isAlive == true) && portOpen()
+
+    private fun portOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 250); true }
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun stop() {
+        server?.destroy()
+        server = null
+    }
+}
+
+}XVFB_PID" 2>/dev/null || true
+                wait "${'
+                rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
+            }
+            trap cleanup EXIT INT TERM
+            wait "${'$'}VNC_PID"
+        """.trimIndent()
+
+        progress("Запускаю Linux-графику: устанавливаю Xvfb и VNC...")
+        val process = ProcessBuilder(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "/bin/sh", "-lc", script
+        ).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+        server = process
+        val log = StringBuilder()
+        serverLog = ""
+        Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(log) {
+                            log.appendLine(line)
+                            if (log.length > 20000) log.delete(0, log.length - 15000)
+                            serverLog = log.toString()
+                        }
+                        runCatching { progress(line.take(160)) }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Destroying the child process closes its pipe. This is expected during
+                // startup failure/stop and must never crash the Android application.
+            } catch (_: IllegalStateException) {
+                // The log collector may finish while the UI owner is shutting down.
+            }
+        }.apply { isDaemon = true; name = "nexus-linux-display-log"; start() }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+        var connected = false
+        while (System.nanoTime() < deadline && process.isAlive) {
+            if (portOpen()) { connected = true; break }
+            Thread.sleep(500)
+        }
+        if (!connected) {
+            val report = "Linux display не поднялся. PRoot exit: " +
+                (if (process.isAlive) "процесс работает, порт не открылся" else process.exitValue()) +
+                "\n\n" + serverLog
+            process.destroy()
+            server = null
+            error(report)
+        }
+        Result(true, "Xvfb: ${displayWidth}x${displayHeight}x24 запущен\nРежим: ${if (compactDisplay) "компактный для устройств с 4–5 ГБ RAM" else "стандартный"}\nx11vnc: 127.0.0.1:5900\nЭкран: пустой, ожидает окно VimeWorld\n" + serverLog)
+    }.getOrElse { Result(false, "Ошибка Linux display: " + (it.message ?: it.javaClass.simpleName)) }
+
+    fun isReady(): Boolean = (server?.isAlive == true) && portOpen()
+
+    private fun portOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 250); true }
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun stop() {
+        server?.destroy()
+        server = null
+    }
+}
+
+}VNC_PID" "${'
+                rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
+            }
+            trap cleanup EXIT INT TERM
+            wait "${'$'}VNC_PID"
+        """.trimIndent()
+
+        progress("Запускаю Linux-графику: устанавливаю Xvfb и VNC...")
+        val process = ProcessBuilder(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "/bin/sh", "-lc", script
+        ).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+        server = process
+        val log = StringBuilder()
+        serverLog = ""
+        Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(log) {
+                            log.appendLine(line)
+                            if (log.length > 20000) log.delete(0, log.length - 15000)
+                            serverLog = log.toString()
+                        }
+                        runCatching { progress(line.take(160)) }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Destroying the child process closes its pipe. This is expected during
+                // startup failure/stop and must never crash the Android application.
+            } catch (_: IllegalStateException) {
+                // The log collector may finish while the UI owner is shutting down.
+            }
+        }.apply { isDaemon = true; name = "nexus-linux-display-log"; start() }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+        var connected = false
+        while (System.nanoTime() < deadline && process.isAlive) {
+            if (portOpen()) { connected = true; break }
+            Thread.sleep(500)
+        }
+        if (!connected) {
+            val report = "Linux display не поднялся. PRoot exit: " +
+                (if (process.isAlive) "процесс работает, порт не открылся" else process.exitValue()) +
+                "\n\n" + serverLog
+            process.destroy()
+            server = null
+            error(report)
+        }
+        Result(true, "Xvfb: ${displayWidth}x${displayHeight}x24 запущен\nРежим: ${if (compactDisplay) "компактный для устройств с 4–5 ГБ RAM" else "стандартный"}\nx11vnc: 127.0.0.1:5900\nЭкран: пустой, ожидает окно VimeWorld\n" + serverLog)
+    }.getOrElse { Result(false, "Ошибка Linux display: " + (it.message ?: it.javaClass.simpleName)) }
+
+    fun isReady(): Boolean = (server?.isAlive == true) && portOpen()
+
+    private fun portOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 250); true }
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun stop() {
+        server?.destroy()
+        server = null
+    }
+}
+
+}OPENBOX_PID" "${'
+                rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
+            }
+            trap cleanup EXIT INT TERM
+            wait "${'$'}VNC_PID"
+        """.trimIndent()
+
+        progress("Запускаю Linux-графику: устанавливаю Xvfb и VNC...")
+        val process = ProcessBuilder(
+            proot.absolutePath, "-0", "--link2symlink", "-r", root.absolutePath, "-w", "/",
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "/bin/sh", "-lc", script
+        ).redirectErrorStream(true).apply {
+            environment()["PROOT_LOADER"] = loader.absolutePath
+            environment()["PROOT_LOADER_32"] = loader32.absolutePath
+            environment()["PROOT_TMP_DIR"] = File(context.cacheDir, "proot-tmp").apply { mkdirs() }.absolutePath
+            environment()["HOME"] = "/root"
+            environment()["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            environment()["LANG"] = "C.UTF-8"
+        }.start()
+        server = process
+        val log = StringBuilder()
+        serverLog = ""
+        Thread {
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(log) {
+                            log.appendLine(line)
+                            if (log.length > 20000) log.delete(0, log.length - 15000)
+                            serverLog = log.toString()
+                        }
+                        runCatching { progress(line.take(160)) }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Destroying the child process closes its pipe. This is expected during
+                // startup failure/stop and must never crash the Android application.
+            } catch (_: IllegalStateException) {
+                // The log collector may finish while the UI owner is shutting down.
+            }
+        }.apply { isDaemon = true; name = "nexus-linux-display-log"; start() }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
+        var connected = false
+        while (System.nanoTime() < deadline && process.isAlive) {
+            if (portOpen()) { connected = true; break }
+            Thread.sleep(500)
+        }
+        if (!connected) {
+            val report = "Linux display не поднялся. PRoot exit: " +
+                (if (process.isAlive) "процесс работает, порт не открылся" else process.exitValue()) +
+                "\n\n" + serverLog
+            process.destroy()
+            server = null
+            error(report)
+        }
+        Result(true, "Xvfb: ${displayWidth}x${displayHeight}x24 запущен\nРежим: ${if (compactDisplay) "компактный для устройств с 4–5 ГБ RAM" else "стандартный"}\nx11vnc: 127.0.0.1:5900\nЭкран: пустой, ожидает окно VimeWorld\n" + serverLog)
+    }.getOrElse { Result(false, "Ошибка Linux display: " + (it.message ?: it.javaClass.simpleName)) }
+
+    fun isReady(): Boolean = (server?.isAlive == true) && portOpen()
+
+    private fun portOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", 5900), 250); true }
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun stop() {
+        server?.destroy()
+        server = null
+    }
+}
+
+}XVFB_PID" 2>/dev/null || true
                 rm -f /tmp/nexus-xvfb.pid /tmp/nexus-x11vnc.pid
             }
             trap cleanup EXIT INT TERM
