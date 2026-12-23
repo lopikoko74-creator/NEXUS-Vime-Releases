@@ -351,7 +351,8 @@ object VimeWorldLauncher {
                     done
                 fi
                 [ "${'$'}WINDOW_FOUND" -eq 1 ] && break
-                sleep 1            done
+                sleep 1
+            done
             if [ "${'$'}WINDOW_FOUND" -ne 1 ]; then
                 echo NEXUS_VIME_WINDOW_OWNER_NOT_FOUND
                 echo "NEXUS_VIME_EXPECTED_PID=${'$'}VIME_PID"
