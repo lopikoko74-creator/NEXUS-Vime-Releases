@@ -39,20 +39,42 @@ class MainActivity : Activity() {
         return if (joined.length <= maxChars) joined else "…\n" + joined.takeLast(maxChars)
     }
 
-    // Limit the copied report by its actual UTF-8 byte size, not character count.
+    // Keep the report header and its newest evidence. Truncating only the
+    // beginning used to discard the final process/Box64 findings.
     private fun limitUtf8(text: String, maxBytes: Int): String {
         if (text.toByteArray(Charsets.UTF_8).size <= maxBytes) return text
-        var end = 0
-        var used = 0
-        while (end < text.length) {
-            val cp = text.codePointAt(end)
-            val chunk = String(Character.toChars(cp))
-            val bytes = chunk.toByteArray(Charsets.UTF_8).size
-            if (used + bytes > maxBytes - 48) break
-            used += bytes
-            end += Character.charCount(cp)
+        val marker = "\n[... MIDDLE OMITTED TO FIT 8 KB ...]\n"
+        val headBudget = maxBytes / 3
+        val tailBudget = maxBytes - headBudget - marker.toByteArray(Charsets.UTF_8).size
+
+        fun prefixWithinBytes(value: String, budget: Int): String {
+            var end = 0
+            var used = 0
+            while (end < value.length) {
+                val cp = value.codePointAt(end)
+                val count = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).size
+                if (used + count > budget) break
+                used += count
+                end += Character.charCount(cp)
+            }
+            return value.substring(0, end)
         }
-        return text.substring(0, end).trimEnd() + "\n[REPORT TRIMMED TO 8 KB]"
+
+        fun suffixWithinBytes(value: String, budget: Int): String {
+            var start = value.length
+            var used = 0
+            while (start > 0) {
+                val cp = value.codePointBefore(start)
+                val count = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).size
+                if (used + count > budget) break
+                used += count
+                start -= Character.charCount(cp)
+            }
+            return value.substring(start)
+        }
+
+        return prefixWithinBytes(text, headBudget).trimEnd() + marker +
+            suffixWithinBytes(text, tailBudget).trimStart()
     }
 
     @Synchronized private fun appendLaunchLog(message: String) {
