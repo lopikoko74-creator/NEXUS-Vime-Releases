@@ -151,6 +151,29 @@ class LauncherUi(
         playParams.rightMargin = dp(48)
         root.addView(playOuter, playParams)
 
+        val diagnosticButton = TextView(activity).apply {
+            text = "СОБРАТЬ ДИАГНОСТИКУ"
+            textSize = 12f
+            letterSpacing = 0.06f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(20, 42, 67))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(83, 190, 255))
+            }
+            elevation = dp(5).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Собрать и скопировать техническую диагностику VimeWorld"
+            setOnClickListener { onCopyDiagnostics() }
+        }
+        val diagnosticParams = android.widget.FrameLayout.LayoutParams(dp(310), dp(48), Gravity.RIGHT or Gravity.CENTER_VERTICAL)
+        diagnosticParams.rightMargin = dp(48)
+        diagnosticParams.topMargin = dp(128)
+        root.addView(diagnosticButton, diagnosticParams)
+
         val version = TextView(activity).apply {
             text = "NEXUS VIME  •  ${BuildConfig.VERSION_NAME}"
             textSize = 10f
