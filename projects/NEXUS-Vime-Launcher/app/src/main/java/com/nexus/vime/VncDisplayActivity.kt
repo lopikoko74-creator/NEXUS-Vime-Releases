@@ -33,6 +33,10 @@ class VncDisplayActivity : Activity() {
     private val framesReceived = AtomicLong(0L)
     private val statsHandler = Handler(Looper.getMainLooper())
     private var lastFrameCount = 0L
+    private lateinit var controlsOverlay: FrameLayout
+    private val controlsHide = Runnable { controlsOverlay.visibility = View.GONE }
+    private var edgeStartY = 0f
+    private var edgeGesture = false
     private val statsRefresh = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed) return
@@ -55,10 +59,16 @@ class VncDisplayActivity : Activity() {
         super.onCreate(savedInstanceState)
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyImmersiveMode()
         screen = RfbCanvas()
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(screen, FrameLayout.LayoutParams(-1, -1))
+        }
+        controlsOverlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
         }
         status = TextView(this).apply {
             text = "Подключение к Linux display..."
@@ -67,7 +77,7 @@ class VncDisplayActivity : Activity() {
             setPadding(16, 10, 16, 10)
             setBackgroundColor(0xAA101827.toInt())
         }
-        root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        controlsOverlay.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
         val close = TextView(this).apply {
             text = "✕"
             textSize = 20f
@@ -77,7 +87,7 @@ class VncDisplayActivity : Activity() {
             setBackgroundColor(0xAA101827.toInt())
             setOnClickListener { finish() }
         }
-        root.addView(close, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        controlsOverlay.addView(close, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
         performancePanel = TextView(this).apply {
             text = "Кадры VNC/с (не FPS игры): --\nОЗУ Android-лаунчера: --\nДоступно Android: --\nVRAM: Android не предоставляет значение"
             textSize = 11f
@@ -91,7 +101,8 @@ class VncDisplayActivity : Activity() {
             topMargin = dp(52)
             marginEnd = dp(10)
         }
-        root.addView(performancePanel, panelParams)
+        controlsOverlay.addView(performancePanel, panelParams)
+        root.addView(controlsOverlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         statsHandler.post(statsRefresh)
 
@@ -109,8 +120,43 @@ class VncDisplayActivity : Activity() {
         }
     }
 
+    private fun applyImmersiveMode() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+        }
+    }
+
+    private fun revealControls() {
+        controlsOverlay.visibility = View.VISIBLE
+        controlsOverlay.bringToFront()
+        statsHandler.removeCallbacks(controlsHide)
+        statsHandler.postDelayed(controlsHide, 4500L)
+        applyImmersiveMode()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
     override fun onDestroy() {
         statsHandler.removeCallbacks(statsRefresh)
+        statsHandler.removeCallbacks(controlsHide)
         client?.close()
         super.onDestroy()
     }
@@ -149,6 +195,27 @@ class VncDisplayActivity : Activity() {
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            val edge = dp(28)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    edgeStartY = event.y
+                    edgeGesture = event.y <= edge || event.y >= height - edge
+                    if (edgeGesture) return true
+                }
+                MotionEvent.ACTION_MOVE -> if (edgeGesture) return true
+                MotionEvent.ACTION_UP -> if (edgeGesture) {
+                    val delta = event.y - edgeStartY
+                    val inward = (edgeStartY <= edge && delta > dp(48)) ||
+                        (edgeStartY >= height - edge && delta < -dp(48))
+                    edgeGesture = false
+                    if (inward) revealControls()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> if (edgeGesture) {
+                    edgeGesture = false
+                    return true
+                }
+            }
             val image = frame ?: return false
             val scale = minOf(width.toFloat() / image.width, height.toFloat() / image.height)
             val left = (width - image.width * scale) / 2f
