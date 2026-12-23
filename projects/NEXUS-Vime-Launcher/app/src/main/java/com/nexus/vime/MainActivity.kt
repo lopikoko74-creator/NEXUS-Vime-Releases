@@ -31,7 +31,7 @@ class MainActivity : Activity() {
     private var playSetupRunning = false
     private var pendingPlayAfterDebSelection = false
     private val launchLogFile by lazy { java.io.File(filesDir, "nexus-launch.log") }
-    private val vimeDiagnosticsFile by lazy { java.io.File(filesDir, "nexus-vime-diagnostics.txt") }\n    private val diagnosticSnapshotFile by lazy { java.io.File(filesDir, "nexus-diagnostic.txt") }
+    private val diagnosticEvidenceFile by lazy { java.io.File(filesDir, "nexus-diagnostic-evidence.txt") }\n    private val diagnosticSnapshotFile by lazy { java.io.File(filesDir, "nexus-diagnostic.txt") }
 
     private fun recentLogText(raw: String, maxLines: Int = 24, maxChars: Int = 3200): String {
         val joined = raw.lineSequence().toList().takeLast(maxLines).joinToString("\n")
@@ -66,7 +66,7 @@ class MainActivity : Activity() {
     }
 
     private fun copyVimeDiagnostics() {
-        val raw = if (vimeDiagnosticsFile.isFile) runCatching { vimeDiagnosticsFile.readText() }.getOrDefault("") else ""
+        val raw = if (diagnosticEvidenceFile.isFile) runCatching { diagnosticEvidenceFile.readText() }.getOrDefault("") else ""
         val runtime = VimeWorldLauncher.logs()
         val source = listOf(raw, runtime).filter { it.isNotBlank() }.joinToString("\n\n")
         val lines = source.lineSequence().toList()
@@ -130,7 +130,7 @@ class MainActivity : Activity() {
             appendLine("=== TARGETED LINUX / X11 / WEBKIT / BOX64 EVIDENCE ===")
             if (selected.isEmpty()) {
                 appendLine("No runtime evidence found. Press PLAY once, wait for the failure or window, then press this button again.")
-                appendLine("Saved diagnostic exists: ${vimeDiagnosticsFile.isFile}; bytes=${vimeDiagnosticsFile.length()}")
+                appendLine("Saved diagnostic exists: ${diagnosticEvidenceFile.isFile}; bytes=${diagnosticEvidenceFile.length()}")
             } else selected.forEach { appendLine(it) }
             appendLine()
             appendLine("=== END ===")
@@ -294,19 +294,19 @@ class MainActivity : Activity() {
                 if (isLaunchStage) {
                     val rawRuntime = VimeWorldLauncher.logs()
                     val diagnostic = buildString {
-                        appendLine("NEXUS VIMEWORLD LIVE DIAGNOSTICS")
+                        appendLine("NEXUS VIME TARGETED EVIDENCE")
                         appendLine("Timestamp: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())}")
                         appendLine("Android: ${Build.MODEL} / ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
                         appendLine("DEB: ${deb.name} (${deb.length()} bytes)")
                         appendLine("Runtime output captured: ${rawRuntime.length} characters")
                         appendLine()
-                        appendLine("--- FULL RUNTIME STREAM ---")
-                        appendLine(rawRuntime.ifBlank { "Runtime stream is empty; launch failed before Box64 start." })
+                        appendLine("--- FILTERED X11 / PROCESS / WEBKIT / BOX64 EVIDENCE ---")
+                        appendLine(rawRuntime.ifBlank { "Runtime evidence is empty; launch failed before Box64 start." }.takeLast(12_000))
                         appendLine("--- LAUNCH RESULT ---")
                         appendLine(result.second)
                     }
-                    runCatching { vimeDiagnosticsFile.writeText(diagnostic.takeLast(96_000)) }
-                    appendLaunchLog("Отдельная диагностика VimeWorld сохранена: ${vimeDiagnosticsFile.length()} bytes")
+                    runCatching { diagnosticEvidenceFile.writeText(diagnostic.takeLast(14_000)) }
+                    appendLaunchLog("Технические данные запуска сохранены: ${diagnosticEvidenceFile.length()} bytes")
                 }
                 // Keep the targeted X11/WebKit/Box64 report from stage 9 intact.
                 // Earlier provisioning stages still use short progress snippets.
