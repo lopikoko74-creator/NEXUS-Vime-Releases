@@ -39,6 +39,22 @@ class MainActivity : Activity() {
         return if (joined.length <= maxChars) joined else "…\n" + joined.takeLast(maxChars)
     }
 
+    // Limit the copied report by its actual UTF-8 byte size, not character count.
+    private fun limitUtf8(text: String, maxBytes: Int): String {
+        if (text.toByteArray(Charsets.UTF_8).size <= maxBytes) return text
+        var end = 0
+        var used = 0
+        while (end < text.length) {
+            val cp = text.codePointAt(end)
+            val chunk = String(Character.toChars(cp))
+            val bytes = chunk.toByteArray(Charsets.UTF_8).size
+            if (used + bytes > maxBytes - 48) break
+            used += bytes
+            end += Character.charCount(cp)
+        }
+        return text.substring(0, end).trimEnd() + "\\n[REPORT TRIMMED TO 8 KB]"
+    }
+
     @Synchronized private fun appendLaunchLog(message: String) {
         runCatching {
             launchLogFile.appendText("[${java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date())}] ${ShortLog.compact(message, 8, 900)}\n")
@@ -135,7 +151,7 @@ class MainActivity : Activity() {
             } else selected.forEach { appendLine(it) }
             appendLine()
             appendLine("=== END ===")
-        }.take(14_000)
+        }.let { limitUtf8(it, 8_000) }
         runCatching { diagnosticSnapshotFile.writeText(report) }
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS Vime targeted diagnostic", report))
