@@ -31,7 +31,8 @@ class MainActivity : Activity() {
     private var playSetupRunning = false
     private var pendingPlayAfterDebSelection = false
     private val launchLogFile by lazy { java.io.File(filesDir, "nexus-launch.log") }
-    private val diagnosticEvidenceFile by lazy { java.io.File(filesDir, "nexus-diagnostic-evidence.txt") }\n    private val diagnosticSnapshotFile by lazy { java.io.File(filesDir, "nexus-diagnostic.txt") }
+    private val diagnosticEvidenceFile by lazy { java.io.File(filesDir, "nexus-diagnostic-evidence.txt") }
+    private val diagnosticSnapshotFile by lazy { java.io.File(filesDir, "nexus-diagnostic.txt") }
 
     private fun recentLogText(raw: String, maxLines: Int = 24, maxChars: Int = 3200): String {
         val joined = raw.lineSequence().toList().takeLast(maxLines).joinToString("\n")
